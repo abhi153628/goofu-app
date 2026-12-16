@@ -9,6 +9,15 @@ App ID used everywhere: **`io.github.abhi153628.todo`**
 
 ## Part A — one-time setup (about 30 minutes)
 
+### 0. Turn on the GitHub Actions workflows
+They are in `ci/workflows/` (GitHub needs an extra permission to add workflow files). In the project folder:
+```powershell
+gh auth refresh -h github.com -s workflow     # approve in the browser
+git mv ci/workflows .github/workflows
+git commit -m "Turn on GitHub Actions"
+git push
+```
+
 ### 1. Apple Developer Program
 You need a paid membership ($99 / year): <https://developer.apple.com/programs/enroll/>.
 Wait until Apple confirms it (can take 1–2 days).

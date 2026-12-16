@@ -24,6 +24,6 @@ flutter test
 | Paywall (off) + purchase seam | `lib/ui/sheets/paywall.dart`, `lib/services/purchase_service.dart` |
 
 ## Release
-- iOS → TestFlight from Windows with GitHub Actions: see **[docs/RELEASE.md](docs/RELEASE.md)**.
+- iOS → TestFlight from Windows with GitHub Actions: see **[docs/RELEASE.md](docs/RELEASE.md)** (first turn on the workflows in `ci/workflows/`).
 - App Review checklist: **[docs/APP_STORE_CHECKLIST.md](docs/APP_STORE_CHECKLIST.md)**.
 - Android bundle: `flutter build appbundle --release` (needs `android/key.properties`, see the `.sample`), or run the "Android → App Bundle" workflow.
