@@ -43,10 +43,10 @@ class Geo {
   double get panelHeight => math.max(420, height - bottomMargin - panelTop);
   double get panelBottom => panelTop + panelHeight;
 
-  /// The dock sits in the bottom-right cut-out.
+  /// The dock sits in the cut-out, lifted off the bottom corner.
   static const dockW = 66.0;
   double get dockLeft => panelRight - Notch.d + (Notch.d - dockW) / 2 - 1;
-  double dockTopFor(double panelH) => panelTop + panelH - Notch.dockH;
+  double dockTopFor(double panelH) => panelTop + Notch.dockTopOf(panelH);
 
   /// Left part of the panel (beside the dock): toasts and the voice bar live here.
   double get leftCenter => (panelLeft + dockLeft) / 2;

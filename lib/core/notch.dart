@@ -1,44 +1,55 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
-/// The cut-out in the panel's bottom-right corner that holds the dock.
-/// From the top, the right edge runs straight, bends inward with an
-/// S-curve, then runs straight down to the bottom.
+/// The cut-out in the panel's lower right that holds the dock. The right
+/// edge bends inward with an S-curve, runs straight past the dock, then
+/// curves back out, leaving a strip of panel below the dock.
 class Notch {
   Notch._();
 
   static const double r = 30; // corner radius
   static const double d = 80; // full depth
-  static const double t = 64; // curve height
+  static const double t = 64; // upper curve height
+  static const double tb = 52; // lower curve height
+  static const double below = 34; // full-width panel under the lower curve
+  static const double gap = 6; // room above and below the dock
 
   /// Height of the dock column that sits in the cut-out.
   static const double dockH = 276;
 
-  /// Where the curve starts for a panel of height [h].
-  static double y0Of(double h) => math.max(r, h - dockH - 8 - t);
+  /// Where the straight part ends (the lower curve starts).
+  static double yEndOf(double h) => h - tb - below;
+
+  /// Where the straight part starts.
+  static double yStartOf(double h) => yEndOf(h) - dockH - 2 * gap;
+
+  /// Where the upper curve starts.
+  static double y0Of(double h) => math.max(r, yStartOf(h) - t);
+
+  /// Top of the dock for a panel of height [h] (panel coordinates).
+  static double dockTopOf(double h) => yStartOf(h) + gap;
 
   static Path path(Size size, {double depth = d}) {
     final w = size.width, h = size.height;
     final k = depth.clamp(0.0, d);
-    final y0 = y0Of(h);
     final p = Path()
       ..moveTo(r, 0)
       ..lineTo(w - r, 0)
       ..arcToPoint(Offset(w, r), radius: const Radius.circular(r));
-    if (k < .5) {
-      p
-        ..lineTo(w, h - r)
-        ..arcToPoint(Offset(w - r, h), radius: const Radius.circular(r));
-    } else {
+    if (k >= .5) {
       final x = w - k;
-      final cr = math.min(r, k);
+      final y0 = y0Of(h),
+          ys = math.max(y0 + t, yStartOf(h)),
+          ye = math.max(ys, yEndOf(h));
       p
         ..lineTo(w, y0)
-        ..cubicTo(w, y0 + t * .55, x, y0 + t * .45, x, y0 + t)
-        ..lineTo(x, h - cr)
-        ..arcToPoint(Offset(x - cr, h), radius: Radius.circular(cr));
+        ..cubicTo(w, y0 + t * .55, x, y0 + t * .45, x, ys)
+        ..lineTo(x, ye)
+        ..cubicTo(x, ye + tb * .55, w, ye + tb * .45, w, ye + tb);
     }
     return p
+      ..lineTo(w, h - r)
+      ..arcToPoint(Offset(w - r, h), radius: const Radius.circular(r))
       ..lineTo(r, h)
       ..arcToPoint(Offset(0, h - r), radius: const Radius.circular(r))
       ..lineTo(0, r)
@@ -46,13 +57,16 @@ class Notch {
       ..close();
   }
 
-  /// How far the panel is cut in at height [y] (smoothstep across the curve).
+  /// How far the panel is cut in at height [y] (smoothstep across the curves).
   static double at(double y, double h, {double depth = d}) {
-    final y0 = y0Of(h);
+    final y0 = y0Of(h),
+        ys = math.max(y0 + t, yStartOf(h)),
+        ye = math.max(ys, yEndOf(h));
     double s(double x) => x * x * (3 - 2 * x);
-    if (y < y0) return 0;
-    if (y < y0 + t) return depth * s((y - y0) / t);
-    return depth;
+    if (y < y0 || y > ye + tb) return 0;
+    if (y < ys) return depth * s((y - y0) / (ys - y0));
+    if (y <= ye) return depth;
+    return depth * s(1 - (y - ye) / tb);
   }
 
   /// Width a card may take so it never slides under the curve

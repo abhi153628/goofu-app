@@ -8,31 +8,36 @@ import 'package:goofu/core/task_parser.dart';
 void main() {
   group('notch path', () {
     const w = 360.0;
-    for (final h in [706.0, 612.0, 441.0]) {
+    for (final h in [706.0, 612.0, 520.0]) {
       test('height $h', () {
-        final y0 = Notch.y0Of(h);
-        expect(y0, h - Notch.dockH - 8 - Notch.t);
+        final ys = Notch.yStartOf(h), ye = Notch.yEndOf(h);
+        expect(ye - ys, Notch.dockH + 2 * Notch.gap);
         final p = Notch.path(Size(w, h));
         final b = p.getBounds();
         expect(b.left, closeTo(0, .01));
         expect(b.top, closeTo(0, .01));
         expect(b.right, closeTo(w, .01));
         expect(b.bottom, closeTo(h, .01));
-        // The bottom-right corner is cut away for the dock…
-        expect(p.contains(Offset(w - 10, h - 40)), isFalse);
-        expect(p.contains(Offset(w - Notch.d - 10, h - 40)), isTrue);
-        // …but the top is full width.
+        final mid = (ys + ye) / 2;
+        // Cut away beside the dock…
+        expect(p.contains(Offset(w - 10, mid)), isFalse);
+        expect(p.contains(Offset(w - Notch.d - 10, mid)), isTrue);
+        // …full width above it and in the strip below it.
         expect(p.contains(Offset(w - 10, 60)), isTrue);
-        expect(Notch.at(h - 40, h), Notch.d);
+        expect(p.contains(Offset(w - 40, h - 15)), isTrue);
+        expect(Notch.at(mid, h), Notch.d);
         expect(Notch.at(50, h), 0);
-        expect(Notch.at(y0 + Notch.t / 2, h), closeTo(Notch.d / 2, .01));
+        expect(Notch.at(h - 10, h), 0);
+        // The dock fits inside the straight part with room to spare.
+        expect(Notch.dockTopOf(h), ys + Notch.gap);
+        expect(Notch.dockTopOf(h) + Notch.dockH, ye - Notch.gap);
       });
     }
 
     test('closed notch (dock away) is a plain rounded box', () {
       final p = Notch.path(const Size(w, 600), depth: 0);
-      expect(p.contains(const Offset(w - 10, 560)), isTrue);
-      expect(Notch.at(560, 600, depth: 0), 0);
+      expect(p.contains(const Offset(w - 10, 400)), isTrue);
+      expect(Notch.at(400, 600, depth: 0), 0);
     });
 
     test('cards hug the notch', () {
@@ -40,8 +45,9 @@ void main() {
         Notch.cardWidth(panelW: w, panelH: 706, top: 28, height: 52),
         w - 16,
       );
+      final mid = (Notch.yStartOf(706) + Notch.yEndOf(706)) / 2;
       expect(
-        Notch.cardWidth(panelW: w, panelH: 706, top: 600, height: 52),
+        Notch.cardWidth(panelW: w, panelH: 706, top: mid - 26, height: 52),
         w - Notch.d - 20,
       );
     });
