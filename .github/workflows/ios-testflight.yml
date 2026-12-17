@@ -53,7 +53,10 @@ jobs:
           cache: true
 
       - name: Install Codemagic CLI tools (signing + upload)
-        run: pip3 install --upgrade codemagic-cli-tools
+        run: |
+          python3 -m venv "$HOME/cmcli"
+          "$HOME/cmcli/bin/pip" install --upgrade codemagic-cli-tools
+          echo "$HOME/cmcli/bin" >> "$GITHUB_PATH"
 
       - name: Get packages, analyze, test
         run: |
