@@ -11,14 +11,20 @@ class Notch {
   static const double d = 80; // full depth
   static const double t = 64; // upper curve height
   static const double tb = 52; // lower curve height
-  static const double below = 34; // full-width panel under the lower curve
+  static const double below =
+      110; // panel under the lower curve: lifts the dock ~1.2 cm
   static const double gap = 6; // room above and below the dock
 
   /// Height of the dock column that sits in the cut-out.
   static const double dockH = 276;
 
   /// Where the straight part ends (the lower curve starts).
-  static double yEndOf(double h) => h - tb - below;
+  static double yEndOf(double h) => h - tb - belowOf(h);
+
+  /// The lift, reduced on short panels (small phones, theme picker) so the
+  /// dock always fits between the two curves.
+  static double belowOf(double h) =>
+      (h - r - t - dockH - 2 * gap - tb).clamp(34.0, below);
 
   /// Where the straight part starts.
   static double yStartOf(double h) => yEndOf(h) - dockH - 2 * gap;

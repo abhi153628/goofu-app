@@ -8,7 +8,7 @@ import 'package:goofu/core/task_parser.dart';
 void main() {
   group('notch path', () {
     const w = 360.0;
-    for (final h in [706.0, 612.0, 520.0]) {
+    for (final h in [706.0, 567.0, 480.0]) {
       test('height $h', () {
         final ys = Notch.yStartOf(h), ye = Notch.yEndOf(h);
         expect(ye - ys, Notch.dockH + 2 * Notch.gap);
@@ -23,10 +23,11 @@ void main() {
         expect(p.contains(Offset(w - 10, mid)), isFalse);
         expect(p.contains(Offset(w - Notch.d - 10, mid)), isTrue);
         // …full width above it and in the strip below it.
-        expect(p.contains(Offset(w - 10, 60)), isTrue);
+        expect(p.contains(Offset(w - 10, Notch.y0Of(h) - 2)), isTrue);
         expect(p.contains(Offset(w - 40, h - 15)), isTrue);
+        expect(Notch.y0Of(h), greaterThanOrEqualTo(Notch.r));
         expect(Notch.at(mid, h), Notch.d);
-        expect(Notch.at(50, h), 0);
+        expect(Notch.at(Notch.y0Of(h) - 1, h), 0);
         expect(Notch.at(h - 10, h), 0);
         // The dock fits inside the straight part with room to spare.
         expect(Notch.dockTopOf(h), ys + Notch.gap);
