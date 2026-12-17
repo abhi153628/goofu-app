@@ -82,18 +82,6 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
   bool _secondHalf = false;
   bool _dragging = false;
 
-  // .98 → 1 settle after a flip, and the rows rising in one after another.
-  late final _settle = AnimationController(
-    vsync: this,
-    value: 1,
-    duration: const Duration(milliseconds: 300),
-  );
-  late final _enter = AnimationController(
-    vsync: this,
-    value: 1,
-    duration: const Duration(milliseconds: 520),
-  );
-
   @override
   void initState() {
     super.initState();
@@ -131,8 +119,6 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
     widget.height.removeListener(_onHeight);
     widget.depth.removeListener(_onDepth);
     _flip.dispose();
-    _settle.dispose();
-    _enter.dispose();
     super.dispose();
   }
 
@@ -164,9 +150,6 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
     _secondHalf = false;
     widget.hug.paused = false;
     widget.hug.schedule();
-    if (!mounted) return;
-    _settle.forward(from: 0);
-    _enter.forward(from: 0);
   }
 
   void _jumpTop() {
@@ -255,33 +238,27 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
     slivers.add(
       SliverToBoxAdapter(child: SizedBox(height: widget.extraBottom)),
     );
-    return ScaleTransition(
-      scale: Tween(
-        begin: .98,
-        end: 1.0,
-      ).animate(CurvedAnimation(parent: _settle, curve: Curves.easeOut)),
-      child: MediaQuery(
-        // 10 pt before a drag picks a direction (swipe vs scroll).
-        data: MediaQuery.of(
-          context,
-        ).copyWith(gestureSettings: const DeviceGestureSettings(touchSlop: 10)),
-        child: NotificationListener<ScrollMetricsNotification>(
-          onNotification: (_) {
-            widget.hug.schedule();
-            return false;
-          },
-          child: CustomScrollView(
-            controller: widget.scroll,
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
-            slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(8, 14, 8, 10),
-                sliver: SliverMainAxisGroup(slivers: slivers),
-              ),
-            ],
+    return MediaQuery(
+      // 10 pt before a drag picks a direction (swipe vs scroll).
+      data: MediaQuery.of(
+        context,
+      ).copyWith(gestureSettings: const DeviceGestureSettings(touchSlop: 10)),
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (_) {
+          widget.hug.schedule();
+          return false;
+        },
+        child: CustomScrollView(
+          controller: widget.scroll,
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
           ),
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+              sliver: SliverMainAxisGroup(slivers: slivers),
+            ),
+          ],
         ),
       ),
     );
@@ -346,11 +323,7 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
                   !d.processing.contains(id) &&
                   !d.leaving.containsKey(id) &&
                   !d.deleting.contains(id),
-              child: _Rise(
-                index: i,
-                anim: _enter,
-                child: _card(d, task, CardKind.todo, now),
-              ),
+              child: _card(d, task, CardKind.todo, now),
             ),
           );
         },
@@ -399,11 +372,7 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
       },
       itemBuilder: (_, i) => KeyedSubtree(
         key: ValueKey(d.upcoming[i].id),
-        child: _Rise(
-          index: i,
-          anim: _enter,
-          child: _card(d, d.upcoming[i], CardKind.upcoming, now),
-        ),
+        child: _card(d, d.upcoming[i], CardKind.upcoming, now),
       ),
     );
   }
@@ -430,11 +399,7 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
           key: ValueKey(task.id),
           child: _DelayedDrag(
             index: i,
-            child: _Rise(
-              index: i,
-              anim: _enter,
-              child: _card(d, task, CardKind.done, now),
-            ),
+            child: _card(d, task, CardKind.done, now),
           ),
         );
       },
@@ -649,40 +614,4 @@ class _PanelLine extends CustomPainter {
   @override
   bool shouldRepaint(_PanelLine old) =>
       old.size != size || old.depth != depth || old.color != color;
-}
-
-/// A row rising into place after a page flip (staggered by [index]).
-class _Rise extends StatelessWidget {
-  const _Rise({required this.index, required this.anim, required this.child});
-  final int index;
-  final Animation<double> anim;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final start = (index.clamp(0, 7)) * .06;
-    final a = CurvedAnimation(
-      parent: anim,
-      curve: Interval(
-        start,
-        (start + .55).clamp(0.0, 1.0),
-        curve: const Cubic(.2, 1.25, .4, 1),
-      ),
-    );
-    return AnimatedBuilder(
-      animation: a,
-      child: child,
-      builder: (_, child) {
-        final v = a.value;
-        if (v >= 1) return child!;
-        return Opacity(
-          opacity: v.clamp(0.0, 1.0),
-          child: Transform.translate(
-            offset: Offset(0, 14 * (1 - v)),
-            child: child,
-          ),
-        );
-      },
-    );
-  }
 }

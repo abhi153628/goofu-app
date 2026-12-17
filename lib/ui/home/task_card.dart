@@ -4,6 +4,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../core/dates.dart';
 import '../../core/motion.dart';
+import '../../core/task_parser.dart' show whenLabel;
 import '../../data/models.dart';
 import '../theme/tokens.dart';
 import '../widgets/ring_icon.dart';
@@ -320,7 +321,7 @@ class _TaskCardState extends State<TaskCard>
   Widget _semantics(Task task, Widget child) {
     final due = task.due == null
         ? ''
-        : ', due ${dueLabel(task.due!, widget.now)}';
+        : ', due ${whenLabel(task.due!, task.minutes, widget.now)}';
     final state = widget.kind == CardKind.upcoming
         ? ''
         : ', ${St.names[task.st]}';
@@ -429,7 +430,7 @@ class _TaskCardState extends State<TaskCard>
                   DateChip(
                     label: isDone && task.completedAt != null
                         ? 'Completed ${shortDate(task.completedAt!)}'
-                        : dueLabel(task.due!, widget.now),
+                        : whenLabel(task.due!, task.minutes, widget.now),
                     faded: isDone,
                   ),
                   const Spacer(),
@@ -473,7 +474,7 @@ class _TaskCardState extends State<TaskCard>
                 DateChip(
                   label: task.due == null
                       ? 'Someday'
-                      : dueLabel(task.due!, widget.now),
+                      : whenLabel(task.due!, task.minutes, widget.now),
                 ),
                 const Spacer(),
                 if (task.bell) const IconChip(icon: PhosphorIconsRegular.bell),
@@ -498,13 +499,20 @@ class _TaskCardState extends State<TaskCard>
         children: [
           const Icon(PhosphorIconsFill.clock, size: 20, color: Tokens.blue),
           const SizedBox(width: 6),
-          Text(
-            dueLabel(task.due!, widget.now),
-            style: TextStyle(
-              fontFamily: Fonts.text,
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: Tokens.blue,
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                whenLabel(task.due!, task.minutes, widget.now),
+                maxLines: 1,
+                style: TextStyle(
+                  fontFamily: Fonts.text,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: Tokens.blue,
+                ),
+              ),
             ),
           ),
         ],

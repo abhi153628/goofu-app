@@ -8,6 +8,39 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 enum VoiceStart { listening, denied, unavailable }
 
+const _phrases = [
+  'today',
+  'tonight',
+  'tomorrow',
+  'day after tomorrow',
+  'next week',
+  'this weekend',
+  'a.m.',
+  'p.m.',
+  'noon',
+  'midnight',
+  'remind me to',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
 /// Wraps speech_to_text: start, live level (0..1), stop → final text.
 class Voice {
   final _stt = SpeechToText();
@@ -61,8 +94,12 @@ class Voice {
           partialResults: true,
           cancelOnError: true,
           listenMode: ListenMode.dictation,
-          listenFor: const Duration(seconds: 60),
-          pauseFor: const Duration(seconds: 5),
+          // Punctuation gives the parser sentence breaks between to-dos;
+          // the phrases bias recognition toward date and time words.
+          autoPunctuation: true,
+          contextualPhrases: _phrases,
+          listenFor: const Duration(seconds: 90),
+          pauseFor: const Duration(seconds: 8),
           localeId: match?.localeId,
         ),
       );

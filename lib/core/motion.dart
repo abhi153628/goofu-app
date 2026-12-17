@@ -66,3 +66,15 @@ bool solidGlassOf(BuildContext context) {
 }
 
 const reducedFade = Duration(milliseconds: 150);
+
+/// GSAP-style `back.out(s)`.
+class BackOut extends Curve {
+  const BackOut([this.s = 1.70158]);
+  final double s;
+
+  @override
+  double transformInternal(double t) {
+    final u = t - 1;
+    return u * u * ((s + 1) * u + s) + 1;
+  }
+}

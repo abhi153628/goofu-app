@@ -247,14 +247,19 @@ class _RecordButton extends StatelessWidget {
           : null,
       // A small rounded square while recording: tap again to stop.
       child: Center(
-        child: AnimatedContainer(
+        // Scaled, not resized: an overshooting curve on a size would dip
+        // below zero on the way out and throw.
+        child: AnimatedScale(
+          scale: recording ? 1 : 0,
           duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutBack,
-          width: recording ? 16 : 0,
-          height: recording ? 16 : 0,
-          decoration: BoxDecoration(
-            color: t.btnText,
-            borderRadius: BorderRadius.circular(4),
+          curve: recording ? Curves.easeOutBack : Curves.easeInCubic,
+          child: Container(
+            width: 16,
+            height: 16,
+            decoration: BoxDecoration(
+              color: t.btnText,
+              borderRadius: BorderRadius.circular(4),
+            ),
           ),
         ),
       ),

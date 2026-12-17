@@ -18,7 +18,7 @@
 
 ## You must still do
 
-1. **Look-alike risk (guideline 4.1 Copycats).** The name is now Fukdo and the mascot is your own, but the layout and flows still follow an existing App Store app closely. Use your own icon and screenshots, and write your own description, so the app clearly stands on its own.
+1. **Look-alike risk (guideline 4.1 Copycats).** The name is now Fukdo, but the layout and flows still follow an existing App Store app closely. Use your own icon and screenshots, and write your own description, so the app clearly stands on its own.
 2. **Icon:** 1024 × 1024 PNG, no transparency, no rounded corners, your own artwork.
 3. **Screenshots:** real screenshots of this app (no other device frames or other brands).
 4. **Support URL and privacy URL** must open. They work after GitHub Pages is on (Repo → Settings → Pages → Branch `main`, folder `/docs`).

@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:goofu/core/haptics.dart';
 import 'package:goofu/data/models.dart';
 import 'package:goofu/data/store.dart';
-import 'package:goofu/services/fx.dart';
 import 'package:goofu/state/app_controller.dart';
 import 'package:goofu/ui/app.dart';
 import 'package:goofu/ui/home/home_screen.dart';
@@ -24,7 +23,6 @@ Future<ProviderContainer> pumpAt(
   double bottom = 34,
 }) async {
   Haptics.enabled = false;
-  Fx.available = false;
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
   tester.view.padding = FakeViewPadding(top: top * 3, bottom: bottom * 3);

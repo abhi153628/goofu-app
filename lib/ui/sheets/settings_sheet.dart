@@ -306,12 +306,13 @@ class _SettingsContentState extends ConsumerState<SettingsContent>
               ),
             ),
             SheetRow(
-              icon: PhosphorIconsFill.speakerHigh,
-              label: 'Pop Sounds',
+              icon: PhosphorIconsFill.vibrate,
+              label: 'Haptics',
               trailing: SwitchPill(
-                value: s.pop,
-                label: 'Pop Sounds',
-                onChanged: (v) => ctl.updateSettings((x) => x.copyWith(pop: v)),
+                value: s.haptics,
+                label: 'Haptics',
+                onChanged: (v) =>
+                    ctl.updateSettings((x) => x.copyWith(haptics: v)),
               ),
             ),
           ],

@@ -174,7 +174,7 @@ void main() {
     await settle(tester, 800);
 
     expect(c.read(appProvider).settings.theme, 3);
-    final ctx = tester.element(find.text('Wednesday'));
+    final ctx = tester.element(find.bySemanticsLabel('Settings').first);
     expect(AppTheme.of(ctx).dark, isFalse);
     expect(AppTheme.of(ctx).bg, themes[3].tokens.bg);
   });
@@ -195,7 +195,7 @@ void main() {
   testWidgets('first launch uses the black and yellow theme', (tester) async {
     final c = await pumpApp(tester);
     expect(c.read(appProvider).settings.theme, 5);
-    final ctx = tester.element(find.text('Wednesday'));
+    final ctx = tester.element(find.bySemanticsLabel('Settings').first);
     expect(AppTheme.of(ctx).bg, const Color(0xFF000000));
     expect(AppTheme.of(ctx).accent, const Color(0xFFFFF700));
   });
@@ -231,22 +231,53 @@ void main() {
     expect(before - after, closeTo(84, 1));
   });
 
-  testWidgets('drag the mascot from the dock back to the panel edge', (
-    tester,
-  ) async {
-    final store = seenStore();
-    store.write('settings', const Settings(mascotOnDock: true).toJson());
-    final c = await pumpApp(tester, store: store);
-    final m = find.bySemanticsLabel('Fukdo mascot');
-    expect(m, findsOneWidget);
-    final g = await tester.startGesture(tester.getCenter(m));
-    for (var i = 0; i < 20; i++) {
-      await g.moveBy(const Offset(-6, -8));
-      await tester.pump(const Duration(milliseconds: 16));
+  Future<void> speak(WidgetTester tester) async {
+    await tester.tap(find.bySemanticsLabel('Record a voice to-do'));
+    // The pulse ring loops while recording, so pump frames, don't settle.
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
     }
-    await g.up();
-    await settle(tester, 1500);
-    expect(c.read(appProvider).settings.mascotOnDock, isFalse);
-    expect(c.read(appProvider).settings.mascotLeft, isNotNull);
+    await tester.tap(find.bySemanticsLabel('Stop recording'));
+    await settle(tester, 1200);
+  }
+
+  testWidgets('voice: many to-dos land in Today and Upcoming', (tester) async {
+    final c = await pumpApp(
+      tester,
+      said:
+          'Today I want to go to gym, tomorrow I want to celebrate a party at 4 a.m. '
+          'And December 23, I want to go to wedding.',
+    );
+    await speak(tester);
+    await settle(tester, 2500);
+    final d = c.read(appProvider);
+    expect(d.todo.any((t) => t.title == 'Go to gym'), isTrue);
+    final party = d.upcoming.firstWhere((t) => t.title == 'Celebrate a party');
+    expect(party.due, DateTime(2026, 12, 17));
+    expect(party.minutes, 4 * 60);
+    expect(party.cat, 'Social');
+    expect(d.upcoming.any((t) => t.title == 'Go to wedding'), isTrue);
+  });
+
+  testWidgets('voice: a bare weekday asks which one', (tester) async {
+    final c = await pumpApp(tester, said: 'Friday I want to do the laundry');
+    await speak(tester);
+    expect(find.text('Which Friday?'), findsOneWidget);
+    await tester.tap(find.text('Next Friday'));
+    await settle(tester, 4000);
+    expect(find.text('Which Friday?'), findsNothing);
+    final t = c
+        .read(appProvider)
+        .upcoming
+        .firstWhere((t) => t.title == 'Do the laundry');
+    expect(t.due, DateTime(2026, 12, 25));
+  });
+
+  testWidgets('voice: greetings are not to-dos', (tester) async {
+    final c = await pumpApp(tester, said: 'hello hello hello');
+    final before = c.read(appProvider).todo.length;
+    await speak(tester);
+    expect(find.textContaining('No to-do heard'), findsOneWidget);
+    expect(c.read(appProvider).todo.length, before);
   });
 }

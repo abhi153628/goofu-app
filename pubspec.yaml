@@ -21,8 +21,7 @@ dependencies:
   url_launcher: ^6.3.3
   phosphor_flutter: ^2.1.0
   flutter_svg: ^2.3.4
-  flutter_soloud: ^4.1.7
-  audio_session: ^0.2.4
+  haptic_feedback: ^0.6.5
 
 dev_dependencies:
   flutter_test:
@@ -36,7 +35,6 @@ flutter:
 
   assets:
     - assets/art/
-    - assets/sounds/
     - assets/fonts/Inter-OFL.txt
     - assets/fonts/Nunito-OFL.txt
     - assets/fonts/Caveat-OFL.txt

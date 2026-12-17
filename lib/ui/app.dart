@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_config.dart';
 import '../services/notifications.dart';
-import '../services/fx.dart';
+import '../core/haptics.dart';
 import '../state/app_controller.dart';
 import 'home/home_screen.dart';
 import 'theme/tokens.dart';
@@ -23,7 +23,7 @@ class _TodoAppState extends ConsumerState<TodoApp> {
     super.initState();
     // Side effects of settings: sounds and the daily nudges.
     ref.listenManual(appProvider.select((d) => d.settings), (prev, next) {
-      Fx.sounds = next.pop;
+      Haptics.enabled = next.haptics;
       if (prev == null ||
           prev.morning != next.morning ||
           prev.night != next.night ||

@@ -8,6 +8,7 @@ abstract final class St {
 
 const categories = [
   'Work',
+  'Social',
   'Hobbies',
   'Family',
   'Home',
@@ -23,6 +24,7 @@ const categoryPicker = [
   'Unsorted',
   'Work',
   'Home',
+  'Social',
   'Health',
   'Hobbies',
   'Learning',
@@ -39,6 +41,7 @@ class Task {
     required this.title,
     required this.cat,
     this.due,
+    this.minutes,
     this.bell = false,
     this.st = St.todo,
     this.sorted = true,
@@ -51,6 +54,9 @@ class Task {
 
   /// Calendar day the task is due (time is always midnight), or null.
   final DateTime? due;
+
+  /// Time of day (minutes after midnight) when one was said, or null.
+  final int? minutes;
   final bool bell;
   final int st;
 
@@ -65,6 +71,8 @@ class Task {
     String? cat,
     DateTime? due,
     bool clearDue = false,
+    int? minutes,
+    bool clearMinutes = false,
     bool? bell,
     int? st,
     bool? sorted,
@@ -76,6 +84,7 @@ class Task {
       title: title ?? this.title,
       cat: cat ?? this.cat,
       due: clearDue ? null : (due ?? this.due),
+      minutes: clearDue || clearMinutes ? null : (minutes ?? this.minutes),
       bell: bell ?? this.bell,
       st: st ?? this.st,
       sorted: sorted ?? this.sorted,
@@ -88,6 +97,7 @@ class Task {
     'title': title,
     'cat': cat,
     'due': due?.toIso8601String(),
+    if (minutes != null) 'minutes': minutes,
     'bell': bell,
     'st': st,
     'sorted': sorted,
@@ -99,6 +109,7 @@ class Task {
     title: j['title'] as String? ?? '',
     cat: j['cat'] as String? ?? 'Work',
     due: j['due'] == null ? null : DateTime.tryParse(j['due'] as String),
+    minutes: (j['minutes'] as num?)?.toInt().clamp(0, 24 * 60 - 1),
     bell: j['bell'] as bool? ?? false,
     st: (j['st'] as num?)?.toInt().clamp(0, 3) ?? 0,
     sorted: j['sorted'] as bool? ?? true,
@@ -114,19 +125,19 @@ enum AddPosition { top, bottom }
 class Settings {
   const Settings({
     this.addNew = AddPosition.top,
-    this.pop = true,
+    this.haptics = true,
     this.morning = true,
     this.night = true,
     this.morningMinutes = 9 * 60,
     this.nightMinutes = 21 * 60,
     this.speechLocale = 'en_US',
     this.theme = 5,
-    this.mascotOnDock = false,
-    this.mascotLeft,
   });
 
   final AddPosition addNew;
-  final bool pop;
+
+  /// Haptic feedback on (default) or off.
+  final bool haptics;
   final bool morning;
   final bool night;
   final int morningMinutes;
@@ -136,60 +147,48 @@ class Settings {
   final String speechLocale;
   final int theme;
 
-  /// Where the mascot sits: on top of the dock, or on the panel's top edge at [mascotLeft].
-  final bool mascotOnDock;
-  final double? mascotLeft;
-
   Settings copyWith({
     AddPosition? addNew,
-    bool? pop,
+    bool? haptics,
     bool? morning,
     bool? night,
     int? morningMinutes,
     int? nightMinutes,
     String? speechLocale,
     int? theme,
-    bool? mascotOnDock,
-    double? mascotLeft,
   }) {
     return Settings(
       addNew: addNew ?? this.addNew,
-      pop: pop ?? this.pop,
+      haptics: haptics ?? this.haptics,
       morning: morning ?? this.morning,
       night: night ?? this.night,
       morningMinutes: morningMinutes ?? this.morningMinutes,
       nightMinutes: nightMinutes ?? this.nightMinutes,
       speechLocale: speechLocale ?? this.speechLocale,
       theme: theme ?? this.theme,
-      mascotOnDock: mascotOnDock ?? this.mascotOnDock,
-      mascotLeft: mascotLeft ?? this.mascotLeft,
     );
   }
 
   Map<String, Object?> toJson() => {
     'addNew': addNew.name,
-    'pop': pop,
+    'haptics': haptics,
     'morning': morning,
     'night': night,
     'morningMinutes': morningMinutes,
     'nightMinutes': nightMinutes,
     'speechLocale': speechLocale,
     'theme': theme,
-    'mascotOnDock': mascotOnDock,
-    'mascotLeft': mascotLeft,
   };
 
   static Settings fromJson(Map<String, Object?> j) => Settings(
     addNew: j['addNew'] == 'bottom' ? AddPosition.bottom : AddPosition.top,
-    pop: j['pop'] as bool? ?? true,
+    haptics: j['haptics'] as bool? ?? true,
     morning: j['morning'] as bool? ?? true,
     night: j['night'] as bool? ?? true,
     morningMinutes: (j['morningMinutes'] as num?)?.toInt() ?? 9 * 60,
     nightMinutes: (j['nightMinutes'] as num?)?.toInt() ?? 21 * 60,
     speechLocale: j['speechLocale'] as String? ?? 'en_US',
     theme: (j['theme'] as num?)?.toInt() ?? 5,
-    mascotOnDock: j['mascotOnDock'] as bool? ?? false,
-    mascotLeft: (j['mascotLeft'] as num?)?.toDouble(),
   );
 }
 

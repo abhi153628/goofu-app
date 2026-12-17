@@ -30,7 +30,6 @@ class Tokens {
     required this.endLine,
     required this.swPanel,
     required this.swBack,
-    required this.mascot,
     required this.dark,
   });
 
@@ -55,8 +54,6 @@ class Tokens {
   final Color dateChip, dateText, iconMuted, endLine;
   final Color swPanel, swBack;
 
-  /// The mascot's body colour in this theme.
-  final Color mascot;
   final bool dark;
 
   Color get undoBg => accent;
@@ -92,7 +89,6 @@ class Tokens {
       endLine: c(a.endLine, b.endLine),
       swPanel: c(a.swPanel, b.swPanel),
       swBack: c(a.swBack, b.swBack),
-      mascot: c(a.mascot, b.mascot),
       dark: t < .5 ? a.dark : b.dark,
     );
   }
@@ -127,7 +123,6 @@ Tokens _light({
   required int addInner,
   required int addPlus,
   required int circleLabel,
-  int? mascot,
 }) {
   return Tokens(
     bg: _h(bg),
@@ -153,7 +148,6 @@ Tokens _light({
     endLine: _h(card),
     swPanel: _h(0xFFFFFF),
     swBack: _h(0xF4F4F4),
-    mascot: _h(mascot ?? accent),
     dark: false,
   );
 }
@@ -176,7 +170,6 @@ Tokens _darkT({
   required int addPlus,
   required int circleLabel,
   required int swPanel,
-  int? mascot,
 }) {
   return Tokens(
     bg: _h(bg),
@@ -202,7 +195,6 @@ Tokens _darkT({
     endLine: _h(card),
     swPanel: _h(swPanel),
     swBack: Color.lerp(_h(swPanel), const Color(0xFFFFFFFF), .08)!,
-    mascot: _h(mascot ?? accent),
     dark: true,
   );
 }
@@ -225,7 +217,6 @@ final themes = <AppThemeDef>[
       addInner: 0xF8FF00,
       addPlus: 0xD0D600,
       circleLabel: 0xC8C8CA,
-      mascot: 0xFFCC00,
     ),
   ),
   // 1 · sand + olive
@@ -282,7 +273,6 @@ final themes = <AppThemeDef>[
       addInner: 0xFFFF00,
       addPlus: 0xDAD200,
       circleLabel: 0x52C0FF,
-      mascot: 0xFFD43B,
     ),
   ),
   // 4 · sage night

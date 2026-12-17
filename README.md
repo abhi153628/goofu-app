@@ -20,7 +20,7 @@ flutter test
 | Notch shape + card "hug" | `lib/core/notch.dart`, `lib/ui/home/hug.dart` |
 | Springs, rubber band, projection | `lib/core/motion.dart` |
 | Data + undo | `lib/state/app_controller.dart` (Riverpod), `lib/data/store.dart` (Hive CE) |
-| Voice, nudges, sound | `lib/services/` |
+| Voice, nudges, haptics | `lib/services/` |
 | Paywall (off) + purchase seam | `lib/ui/sheets/paywall.dart`, `lib/services/purchase_service.dart` |
 
 ## Release

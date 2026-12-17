@@ -7,6 +7,7 @@ import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../config/app_config.dart';
+import '../core/dates.dart' show timeLabel;
 import '../data/models.dart';
 
 /// Morning and night "nudges": two daily local notifications.
@@ -146,24 +147,24 @@ class Nudges {
         if (p.id >= _taskBase) await _plugin.cancel(id: p.id);
       }
       final now = tz.TZDateTime.now(tz.local);
+      // A task with a time is reminded at that time; others at the
+      // morning nudge time on their day.
+      tz.TZDateTime when(Task t) {
+        final d = t.due!;
+        final m = t.minutes ?? s.morningMinutes;
+        return tz.TZDateTime(tz.local, d.year, d.month, d.day, m ~/ 60, m % 60);
+      }
+
       final due =
           tasks.where((t) => t.bell && t.due != null && !t.isDone).toList()
-            ..sort((a, b) => a.due!.compareTo(b.due!));
+            ..sort((a, b) => when(a).compareTo(when(b)));
       var n = 0;
       for (final t in due) {
-        final d = t.due!;
-        final at = tz.TZDateTime(
-          tz.local,
-          d.year,
-          d.month,
-          d.day,
-          s.morningMinutes ~/ 60,
-          s.morningMinutes % 60,
-        );
+        final at = when(t);
         if (!at.isAfter(now)) continue;
         await _plugin.zonedSchedule(
           id: _taskBase + n,
-          title: 'Today',
+          title: t.minutes == null ? 'Today' : timeLabel(t.minutes!),
           body: t.title,
           scheduledDate: at,
           notificationDetails: const NotificationDetails(

@@ -6,28 +6,20 @@ import 'package:flutter/widgets.dart';
 import '../../config/app_config.dart';
 import '../../core/motion.dart';
 import '../../services/fx.dart';
-import '../mascot/mascot.dart';
 import '../theme/tokens.dart';
 import '../widgets/pressable.dart';
+import '../widgets/ring_icon.dart';
 
-/// First launch (port of `showOnb()`): stickers stamp in, a doodle draws
-/// itself, a handwritten line appears and the big mascot rises. On Get
-/// Started the mascot flies into its small spot above the home panel.
+/// First launch: two stickers stamp in, a doodle draws itself, a
+/// handwritten line appears, and three spoken to-dos rise into place as
+/// real cards (the first one gets ticked). Get Started fades into home.
 class Onboarding extends StatefulWidget {
-  const Onboarding({
-    super.key,
-    required this.target,
-    required this.onReveal,
-    required this.onDone,
-  });
-
-  /// Global rect of the small home mascot the big one flies into.
-  final Rect target;
+  const Onboarding({super.key, required this.onReveal, required this.onDone});
 
   /// Start fading the home screen in.
   final VoidCallback onReveal;
 
-  /// The flight has landed; hide this screen.
+  /// The exit has finished; hide this screen.
   final VoidCallback onDone;
 
   @override
@@ -35,29 +27,28 @@ class Onboarding extends StatefulWidget {
 }
 
 class _OnboardingState extends State<Onboarding> with TickerProviderStateMixin {
-  // 0…1 over 2.4 s: the whole intro timeline.
+  // 0…1 over 3.0 s: the intro timeline.
   late final _in = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2400),
+    duration: const Duration(milliseconds: 3000),
   );
-  // 0…1 over 1.0 s: the exit.
+  // 0…1 over 0.8 s: the exit.
   late final _out = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1000),
+    duration: const Duration(milliseconds: 800),
   );
-  final _big = GlobalKey<MascotState>();
-  final _bigBox = GlobalKey();
   final _fired = <String>{};
-  Rect? _from;
   bool _leaving = false;
 
-  static const _w = 402.0, _h = 874.0;
+  static const _w = 402.0, _h = 874.0, _total = 3.0;
 
   @override
   void initState() {
     super.initState();
     _in.addListener(_cues);
-    _out.addListener(_exitCues);
+    _out.addListener(() {
+      if (_out.value >= .35 && _fired.add('reveal')) widget.onReveal();
+    });
     Future.delayed(const Duration(milliseconds: 200), () {
       if (mounted) _in.forward();
     });
@@ -70,56 +61,29 @@ class _OnboardingState extends State<Onboarding> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  double _t(double secs) => secs / 2.4;
-
-  /// One-shot events on the intro timeline.
   void _cue(String id, double at, VoidCallback f) {
-    if (_in.value >= _t(at) && _fired.add(id)) f();
+    if (_in.value * _total >= at && _fired.add(id)) f();
   }
 
   void _cues() {
-    final m = _big.currentState;
-    _cue('eyes', .75, () {
-      m?.mood(Mood.open);
-      m?.look(0, -.8);
-    });
     _cue('s1', .66, () => Fx.play(Sfx.stamp));
     _cue('s2', .91, () => Fx.play(Sfx.stamp));
-    _cue('l1', 1.25, () => m?.look(-.9, -.6));
-    _cue('l2', 1.9, () => m?.look(.6, -.5, hold: 900));
+    for (var i = 0; i < 3; i++) {
+      _cue('c$i', 1.45 + i * .22, () => Fx.play(Sfx.tick));
+    }
+    _cue('done', 2.35, () => Fx.play(Sfx.complete));
   }
 
-  void _exitCues() {
-    if (_out.value >= .45 && _fired.add('reveal')) widget.onReveal();
-  }
+  double _seg(double start, double dur, [Curve c = Curves.linear]) =>
+      c.transform(((_in.value * _total - start) / dur).clamp(0.0, 1.0));
 
-  /// Progress of a segment of the intro, eased.
-  double _seg(double start, double dur, [Curve c = Curves.linear]) {
-    final v = ((_in.value * 2.4 - start) / dur).clamp(0.0, 1.0);
-    return c.transform(v);
-  }
-
-  double _oseg(double start, double dur, [Curve c = Curves.linear]) {
-    final v = ((_out.value - start) / dur).clamp(0.0, 1.0);
-    return c.transform(v);
-  }
+  double _oseg(double start, double dur, [Curve c = Curves.linear]) =>
+      c.transform(((_out.value - start) / dur).clamp(0.0, 1.0));
 
   Future<void> _start() async {
     if (_leaving) return;
-    final box = _bigBox.currentContext?.findRenderObject() as RenderBox?;
-    final root = context.findRenderObject() as RenderBox?;
-    if (box != null && root != null) {
-      final tl = root.globalToLocal(box.localToGlobal(Offset.zero));
-      final br = root.globalToLocal(
-        box.localToGlobal(box.size.bottomRight(Offset.zero)),
-      );
-      _from = Rect.fromPoints(tl, br);
-    }
     _in.value = 1;
     setState(() => _leaving = true);
-    _big.currentState?.mood(Mood.open);
-    _big.currentState?.look(0, .3);
-    _big.currentState?.paused = true;
     await _out.forward();
     widget.onDone();
   }
@@ -131,62 +95,60 @@ class _OnboardingState extends State<Onboarding> with TickerProviderStateMixin {
       value: SystemUiOverlayStyle.light.copyWith(
         statusBarColor: const Color(0x00000000),
       ),
-      child: Listener(
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: (e) => _big.currentState?.lookAt(e.position),
-        onPointerMove: (e) => _big.currentState?.lookAt(e.position),
-        child: AnimatedBuilder(
-          animation: Listenable.merge([_in, _out]),
-          builder: (context, _) {
-            final bgOpacity = 1 - _oseg(.3, .55, Curves.easeInOut);
-            final fade = 1 - _oseg(0, .22, Curves.easeOut);
-            return Stack(
-              children: [
-                // warm glow at the bottom
-                Positioned.fill(
-                  child: Opacity(
-                    opacity: bgOpacity,
-                    child: const DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          center: Alignment(0, 1),
-                          radius: 1.1,
-                          colors: [Color(0xFF1C120D), Color(0xFF0B0B0C)],
-                          stops: [0, .6],
-                        ),
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_in, _out]),
+        builder: (context, _) {
+          final bg = 1 - _oseg(.25, .6, Curves.easeInOut);
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: Opacity(
+                  opacity: bg,
+                  child: const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: Alignment(0, 1.1),
+                        radius: 1.15,
+                        colors: [Color(0xFF241608), Color(0xFF0B0B0C)],
+                        stops: [0, .62],
                       ),
                     ),
                   ),
                 ),
-                Positioned.fill(
+              ),
+              Positioned.fill(
+                child: Opacity(
+                  opacity: 1 - _oseg(0, .45, Curves.easeOut),
                   child: FittedBox(
                     fit: BoxFit.contain,
-                    alignment: Alignment.bottomCenter,
+                    alignment: Alignment.center,
                     child: SizedBox(
                       width: _w,
                       height: _h,
-                      child: _stage(reduce, fade),
+                      child: _stage(reduce),
                     ),
                   ),
                 ),
-                if (_leaving && _from != null) _flyer(),
-              ],
-            );
-          },
-        ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _stage(bool reduce, double fade) {
-    final t1 = _seg(.6, .42, const BackOut(2.4));
-    final t2 = _seg(.85, .42, const BackOut(2.4));
-    final rise = _seg(0, reduce ? .3 : .95, const BackOut(1.05));
-    final out1 = _oseg(0, .45, Curves.easeInCubic);
-    final out2 = _oseg(.04, .45, Curves.easeInCubic);
-    final hand = _seg(1.25, 1.15, Curves.easeInOut);
-    final doodle = _seg(1.1, .8, Curves.easeInOut);
-    final btn = _seg(1.75, .45, Curves.easeOutCubic);
+  Widget _stage(bool reduce) {
+    final t1 = _seg(.6, .42, const BackOut(1.6));
+    final t2 = _seg(.85, .42, const BackOut(1.6));
+    final out = _oseg(0, .45, Curves.easeInCubic);
+    final hand = _seg(1.1, 1.0, Curves.easeInOut);
+    final doodle = _seg(1.0, .8, Curves.easeInOut);
+    final btn = _seg(2.2, .45, Curves.easeOutCubic);
+    const cards = [
+      ('Go to the gym', 'Today'),
+      ('Dinner party', 'Tomorrow · 8:00 PM'),
+      ('Wedding', 'Wed, Dec 23'),
+    ];
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -194,7 +156,7 @@ class _OnboardingState extends State<Onboarding> with TickerProviderStateMixin {
           left: 26,
           top: 66,
           child: Opacity(
-            opacity: _seg(.4, .3) * fade,
+            opacity: _seg(.4, .3),
             child: Text(
               'En',
               style: TextStyle(
@@ -212,10 +174,7 @@ class _OnboardingState extends State<Onboarding> with TickerProviderStateMixin {
           top: 92,
           width: 54,
           height: 54,
-          child: Opacity(
-            opacity: fade,
-            child: CustomPaint(painter: _Doodle(doodle)),
-          ),
+          child: CustomPaint(painter: _Doodle(doodle)),
         ),
         Positioned(
           left: 330,
@@ -223,20 +182,19 @@ class _OnboardingState extends State<Onboarding> with TickerProviderStateMixin {
           width: 36,
           height: 18,
           child: Opacity(
-            opacity: _seg(1.15, .2) * fade,
+            opacity: _seg(1.15, .2),
             child: CustomPaint(painter: _DashedBox()),
           ),
         ),
-        // stickers
         Positioned(
           left: 28,
           top: 128,
           child: Transform.translate(
-            offset: Offset(-460 * out1, 0),
+            offset: Offset(-460 * out, 0),
             child: Transform.rotate(
-              angle: (-16 + 11 * t1 - 9 * out1) * math.pi / 180,
+              angle: (-12 + 7 * t1) * math.pi / 180,
               child: Transform.scale(
-                scale: 1.7 - .7 * t1,
+                scale: 1.5 - .5 * t1,
                 child: Opacity(
                   opacity: _seg(.6, .15),
                   child: const _Sticker('Your to-dos', [
@@ -252,11 +210,11 @@ class _OnboardingState extends State<Onboarding> with TickerProviderStateMixin {
           left: 112,
           top: 198,
           child: Transform.translate(
-            offset: Offset(460 * out2, 0),
+            offset: Offset(460 * out, 0),
             child: Transform.rotate(
-              angle: (8 - 11 * t2 + 11 * out2) * math.pi / 180,
+              angle: (5 - 8 * t2) * math.pi / 180,
               child: Transform.scale(
-                scale: 1.7 - .7 * t2,
+                scale: 1.5 - .5 * t2,
                 child: Opacity(
                   opacity: _seg(.85, .15),
                   child: const _Sticker('right here', [
@@ -268,61 +226,52 @@ class _OnboardingState extends State<Onboarding> with TickerProviderStateMixin {
             ),
           ),
         ),
-        // handwriting, revealed left to right
         Positioned(
           left: 38,
-          top: 280,
-          child: Opacity(
-            opacity: fade,
-            child: Transform.rotate(
-              angle: -2 * math.pi / 180,
-              child: ClipRect(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: hand,
-                  child: const Text(
-                    'Say it once,\n      $appName jots it down.',
-                    style: TextStyle(
-                      fontFamily: 'Caveat',
-                      fontWeight: FontWeight.w700,
-                      fontSize: 25,
-                      height: 1.15,
-                      color: Color(0xFF8F8F96),
+          top: 286,
+          child: Transform.rotate(
+            angle: -2 * math.pi / 180,
+            child: ClipRect(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: hand,
+                child: const Text(
+                  'Say it once,\n      $appName jots it down.',
+                  style: TextStyle(
+                    fontFamily: 'Caveat',
+                    fontWeight: FontWeight.w700,
+                    fontSize: 25,
+                    height: 1.15,
+                    color: Color(0xFF8F8F96),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        for (var i = 0; i < cards.length; i++)
+          Positioned(
+            left: 24,
+            right: 24,
+            top: 420 + i * 76.0,
+            child: Builder(
+              builder: (_) {
+                final v = _seg(1.4 + i * .22, .5, const Cubic(.2, 1.1, .35, 1));
+                final down = _oseg(.04 * i, .5, Curves.easeInCubic);
+                return Opacity(
+                  opacity: (v.clamp(0.0, 1.0) * (1 - down)).toDouble(),
+                  child: Transform.translate(
+                    offset: Offset(0, (reduce ? 0 : 36 * (1 - v)) + 60 * down),
+                    child: _DemoCard(
+                      title: cards[i].$1,
+                      when: cards[i].$2,
+                      done: i == 0 && _in.value * _total >= 2.35,
                     ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
           ),
-        ),
-        // big mascot
-        Positioned(
-          left: -79,
-          top: 337,
-          width: 560,
-          height: 560,
-          child: Opacity(
-            opacity: _leaving ? 0 : 1,
-            child: Transform.translate(
-              offset: Offset(0, 560 * (1 - rise)),
-              child: GestureDetector(
-                onTap: () {
-                  _big.currentState?.squish();
-                  Fx.play(Sfx.mascotTap);
-                },
-                child: SizedBox(
-                  key: _bigBox,
-                  child: Mascot(
-                    key: _big,
-                    size: 560,
-                    startClosed: true,
-                    skirt: 1,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
         Positioned(
           left: 24,
           top: 764,
@@ -331,12 +280,13 @@ class _OnboardingState extends State<Onboarding> with TickerProviderStateMixin {
           child: IgnorePointer(
             ignoring: btn < .5 || _leaving,
             child: Opacity(
-              opacity: btn * fade,
+              opacity: btn,
               child: Transform.translate(
                 offset: Offset(0, 18 * (1 - btn)),
                 child: Pressable(
                   onTap: _start,
                   fx: Sfx.getStarted,
+                  semanticLabel: 'Get Started',
                   child: Container(
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
@@ -368,27 +318,77 @@ class _OnboardingState extends State<Onboarding> with TickerProviderStateMixin {
       ],
     );
   }
+}
 
-  /// The big mascot shrinking into its home spot (power3.inOut, from .12 s).
-  Widget _flyer() {
-    final reduce = reduceMotionOf(context);
-    final p = _oseg(.12, reduce ? .25 : .75, Curves.easeInOutCubic);
-    final root = context.findRenderObject() as RenderBox?;
-    var target = widget.target;
-    if (root != null && root.attached) {
-      final tl = root.globalToLocal(target.topLeft);
-      target = tl & target.size;
-    }
-    final r = Rect.lerp(_from, target, p)!;
-    return Positioned.fromRect(
-      rect: r,
-      child: FittedBox(
-        child: Mascot(
-          size: 560,
-          idle: false,
-          skirt: 1 - p,
-          key: const ValueKey('flyer'),
-        ),
+/// A sample to-do in the app's own card style.
+class _DemoCard extends StatelessWidget {
+  const _DemoCard({
+    required this.title,
+    required this.when,
+    required this.done,
+  });
+  final String title;
+  final String when;
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) {
+    const ring = Color(0xFFFFF700);
+    return Container(
+      height: 64,
+      padding: const EdgeInsets.only(left: 18, right: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1D1D20),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Row(
+        children: [
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+            child: RingIcon(
+              key: ValueKey(done),
+              state: done ? 3 : 0,
+              color: ring,
+              checkColor: const Color(0xFF1D1D20),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 220),
+              style: TextStyle(
+                fontFamily: Fonts.text,
+                fontSize: 19,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -.3,
+                color: done ? const Color(0xFF8A8A8E) : const Color(0xFFFFFFFF),
+                decoration: done ? TextDecoration.lineThrough : null,
+                decorationColor: const Color(0xFF8A8A8E),
+                decorationThickness: 2,
+              ),
+              child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+          Container(
+            height: 26,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: const Color(0xFF2A2A2E),
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Text(
+              when,
+              style: const TextStyle(
+                fontFamily: Fonts.rounded,
+                fontWeight: FontWeight.w800,
+                fontSize: 12,
+                color: Color(0xFFC7C7CC),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

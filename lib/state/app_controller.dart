@@ -391,6 +391,7 @@ class AppController extends Notifier<AppData> {
       title: p.title,
       cat: p.cat,
       due: p.due,
+      minutes: p.minutes,
       bell: p.due != null,
       sorted: top || future,
     );
@@ -419,10 +420,11 @@ class AppController extends Notifier<AppData> {
 
   List<Task> _sortedUpcoming(List<Task> l) {
     final out = [...l];
-    // Stable sort by due day.
+    // Stable sort by due day, then time of day (untimed first).
     final idx = {for (var i = 0; i < out.length; i++) out[i].id: i};
     out.sort((a, b) {
-      final c = (a.due ?? DateTime(9999)).compareTo(b.due ?? DateTime(9999));
+      var c = (a.due ?? DateTime(9999)).compareTo(b.due ?? DateTime(9999));
+      if (c == 0) c = (a.minutes ?? -1).compareTo(b.minutes ?? -1);
       return c != 0 ? c : idx[a.id]!.compareTo(idx[b.id]!);
     });
     return out;
@@ -447,6 +449,7 @@ class AppController extends Notifier<AppData> {
           title: p.title,
           cat: p.cat,
           due: p.due,
+          minutes: p.minutes,
           bell: p.due != null,
           sorted: false,
         ),

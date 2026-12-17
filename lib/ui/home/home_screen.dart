@@ -26,7 +26,6 @@ import '../sheets/popups.dart';
 import '../sheets/settings_sheet.dart';
 import '../sheets/sheet_kit.dart';
 import '../theme/tokens.dart';
-import '../mascot/mascot.dart';
 import '../onboarding/onboarding.dart';
 import 'dock.dart';
 import 'geometry.dart';
@@ -77,23 +76,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     value: ref.read(appProvider).flags.seenWelcome ? 1 : 0,
   );
 
-  // The mascot: absolute position in the app, scale, tilt and visibility.
-  final _mascot = GlobalKey<MascotState>();
-  final _mascotHost = GlobalKey();
-  final _contentRight = ValueNotifier<double>(200);
-  late final _mx = AnimationController.unbounded(vsync: this);
-  late final _my = AnimationController.unbounded(vsync: this);
-  late final _ms = AnimationController.unbounded(vsync: this, value: 1);
-  late final _mr = AnimationController.unbounded(vsync: this);
-  late final _mo = AnimationController.unbounded(vsync: this, value: 1);
-  Offset? _mTarget;
-  Offset? _mKey;
-  bool _mPlaced = false;
-  bool _mFlying = false; // dragged or landing: drawn above everything
-  bool _pointerOnMascot = false;
-  _MascotDrag? _mDrag;
-  bool _onboardingLanding = false;
-
   BuildContext? _editCtx;
   double _lastKb = 0;
 
@@ -118,6 +100,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _thinking = false;
   bool _tip = false;
   bool _nudge = false;
+
+  /// Spoken to-dos waiting while we ask "Which Wednesday?" for some.
+  List<ParsedTask>? _heard;
+  int _askAt = -1;
   bool _settings = false;
   bool _acc = false;
   bool _appear = false;
@@ -141,9 +127,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _contentRight.addListener(() {
-      if (mounted) setState(() {});
-    });
     _voice.onAutoStop = () {
       if (_recording) _stopRecording();
     };
@@ -161,10 +144,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _voiceC.dispose();
     _appearC.dispose();
     _appIn.dispose();
-    for (final c in [_mx, _my, _ms, _mr, _mo]) {
-      c.dispose();
-    }
-    _contentRight.dispose();
+
     _dockAway.dispose();
     _depth.dispose();
     _scroll.dispose();
@@ -180,7 +160,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    _mascot.currentState?.paused = s != AppLifecycleState.resumed;
     if (s == AppLifecycleState.resumed) {
       ref.read(appProvider.notifier).rollover();
     } else if (s == AppLifecycleState.paused && _recording) {
@@ -237,7 +216,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   // ---------------------------------------------------------------- feedback
 
-  MascotState? get _m => _mascot.currentState;
   bool get _away => _input != _Input.none;
 
   /// Completing: "all done" when it was the last open to-do.
@@ -247,7 +225,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         .todo
         .where((x) => !x.isDone && x.id != id);
     Fx.play(open.isEmpty ? Sfx.allDone : Sfx.complete);
-    _m?.hop();
   }
 
   void _say(String text, {String? underline, VoidCallback? onTap}) =>
@@ -255,7 +232,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   // ---------------------------------------------------------------- add / edit
 
-  bool get _busy => _input != _Input.none || _recording || _thinking;
+  bool get _busy =>
+      _input != _Input.none || _recording || _thinking || _heard != null;
 
   Future<void> _openAdd() async {
     if (_busy) return;
@@ -267,7 +245,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _ctl.setFilter('All');
     _text.clear();
     Fx.play(Sfx.openInput);
-    _m?.look(0, 1);
     setState(() => _input = _Input.add);
     final top = ref.read(appProvider).settings.addNew == AddPosition.top;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -285,16 +262,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (_input != _Input.add) return;
     final text = _text.text;
     _focus.unfocus();
-    _m?.look(0, 0);
     setState(() => _input = _Input.none);
     if (!save || text.trim().isEmpty) return;
     final r = _ctl.addTyped(text);
     if (r == null) return;
     Fx.play(Sfx.taskAdded);
-    _m?.hop();
     if (r.toUpcoming) {
       _say(
-        'Task added to Upcoming for ${dueLabel(r.task.due!, DateTime.now())}',
+        'Task added to Upcoming for ${whenLabel(r.task.due!, r.task.minutes, DateTime.now())}',
       );
     } else {
       _say(
@@ -320,7 +295,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
     _text.text = t.title;
     _editCtx = cardContext;
-    _m?.look(0, 1);
     setState(() {
       _input = _Input.edit;
       _editId = t.id;
@@ -355,7 +329,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _focus.unfocus();
     final task = ref.read(appProvider).find(id);
     _editCtx = null;
-    _m?.look(0, 0);
     setState(() {
       _input = _Input.none;
       _editId = null;
@@ -475,7 +448,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (_recording) return _stopRecording();
     Fx.play(Sfx.recStart);
     _toast.hide();
-    _m?.mood(Mood.wide);
     if (_tip) _closeTip();
     if (ref.read(appProvider).page != ListPage.todo) {
       _ctl.setPage(ListPage.todo);
@@ -488,7 +460,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (r != VoiceStart.listening) {
       setState(() => _recording = false);
       _animVoice(0);
-      _m?.mood(Mood.open);
       Fx.play(Sfx.error);
       if (r == VoiceStart.denied) {
         _say(
@@ -513,17 +484,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Future<void> _stopRecording() async {
     if (!_recording) return;
     Fx.play(Sfx.recStop);
-    _m?.mood(Mood.open);
     setState(() {
       _recording = false;
       _thinking = true;
     });
     _animVoice(0);
-    final started = DateTime.now();
+    final started = ref.read(clockProvider)();
     final text = await _voice.stop();
     _voice.reset();
-    Fx.restoreSession();
-    final wait = 700 - DateTime.now().difference(started).inMilliseconds;
+    final wait =
+        700 - ref.read(clockProvider)().difference(started).inMilliseconds;
     if (wait > 0) await Future<void>.delayed(Duration(milliseconds: wait));
     if (!mounted) return;
     setState(() => _thinking = false);
@@ -532,19 +502,66 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       _say('No Speech Detected');
       return;
     }
-    final items = parseVoice(text, DateTime.now());
+    final items = parseVoice(text, ref.read(clockProvider)());
     if (items.isEmpty) {
       Fx.play(Sfx.error);
-      _say('No To-Dos or Instructions Detected');
+      _say('No to-do heard. Try “Call mom at 5”');
       return;
     }
+    if (items.any((p) => p.needsAnswer)) {
+      Fx.play(Sfx.ask);
+      setState(() {
+        _heard = items;
+        _askAt = items.indexWhere((p) => p.needsAnswer);
+      });
+      return;
+    }
+    _addHeard(items);
+  }
+
+  /// Answer for the to-do being asked about: a day, or null for no date.
+  void _answer(DateTime? day) {
+    final items = _heard;
+    if (items == null || _askAt < 0) return;
+    final p = items[_askAt];
+    items[_askAt] = day == null
+        ? ParsedTask(p.title, p.cat, null, minutes: null)
+        : p.resolve(day);
+    final next = items.indexWhere((p) => p.needsAnswer);
+    if (next >= 0) {
+      Fx.play(Sfx.ask);
+      setState(() => _askAt = next);
+      return;
+    }
+    setState(() {
+      _heard = null;
+      _askAt = -1;
+    });
+    _addHeard(items);
+  }
+
+  void _addHeard(List<ParsedTask> items) {
+    final today = dayOf(ref.read(clockProvider)());
+    final later = items
+        .where((p) => p.due != null && dayDiff(today, p.due!) > 0)
+        .length;
+    final now = items.length - later;
+    final n = items.length;
+    final summary = n == 1
+        ? (later == 1
+              ? 'Added to Upcoming for ${whenLabel(items.first.due!, items.first.minutes, ref.read(clockProvider)())}'
+              : '1 to-do added')
+        : (later == 0
+              ? '$n to-dos added'
+              : now == 0
+              ? '$n to-dos added to Upcoming'
+              : '$n to-dos · $now today, $later upcoming');
     _ctl.addVoice(
       items,
       onSettled: () {
         if (!mounted) return;
-        _say('${items.length} task${items.length > 1 ? 's' : ''} created');
+        _say(summary);
         Fx.play(Sfx.voiceFound);
-        _m?.hop();
       },
       onMovedToUpcoming: () {
         if (mounted) Fx.play(Sfx.dragDrop);
@@ -691,205 +708,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   // ---------------------------------------------------------------- onboarding
 
-  /// The big onboarding mascot has landed in its small spot.
+  /// The onboarding has finished; the home screen is in front.
   void _onboardingDone() {
     _ctl.updateFlags((f) => f.copyWith(seenWelcome: true));
-    _ctl.updateSettings(
-      (s) => s.copyWith(mascotOnDock: false, mascotLeft: _defaultMascotLeft),
-    );
-    final t = _mTarget;
-    if (t != null) {
-      _mx.value = t.dx;
-      _my.value = t.dy - 34;
-      _onboardingLanding = true;
-      _my
-          .animateTo(
-            t.dy,
-            duration: const Duration(milliseconds: 600),
-            curve: const BackOut(2.6),
-          )
-          .whenCompleteOrCancel(() {
-            if (mounted) setState(() => _onboardingLanding = false);
-          });
-    }
-    Future.delayed(const Duration(milliseconds: 380), () {
-      _m?.hop();
-      Fx.play(Sfx.mascotDrop);
-    });
     _queueTip();
-  }
-
-  // ---------------------------------------------------------------- mascot
-
-  double _defaultMascotLeft = 214;
-
-  /// Where the mascot rests: just right of the title/chips on the panel's
-  /// top edge (at most 272), or on top of the dock.
-  Offset _mascotSpot(Geo geo, Settings s) {
-    final dock = Offset(geo.dockLeft + 1, geo.dockTopFor(geo.panelHeight) - 50);
-    if (s.mascotOnDock) return dock;
-    final maxLeft = geo.panelRight - 104;
-    final minLeft = math.max(16.0, _contentRight.value + 2);
-    final top = geo.headerTop + 6;
-    // No room next to the chips: it waits on top of the dock instead.
-    if (minLeft > maxLeft) return dock;
-    return Offset(
-      (s.mascotLeft ?? _defaultMascotLeft).clamp(minLeft, maxLeft),
-      top,
-    );
-  }
-
-  void _settleMascot(Offset to, {required bool away}) {
-    if (_mDrag != null || _mFlying || _onboardingLanding) return;
-    final x = to.dx + (away ? 96 : 0);
-    if (!_mPlaced) {
-      _mPlaced = true;
-      _mx.value = x;
-      _my.value = to.dy;
-      _mo.value = away ? 0 : 1;
-      return;
-    }
-    if (_reduce) {
-      _mx.value = x;
-      _my.value = to.dy;
-    } else {
-      springTo(_mx, x, Springs.move);
-      springTo(_my, to.dy, Springs.move);
-    }
-    _mo.animateTo(
-      away ? 0 : 1,
-      duration: Duration(milliseconds: away ? 220 : 320),
-      curve: Curves.easeOut,
-    );
-  }
-
-  void _mDown(PointerDownEvent e) {
-    _pointerOnMascot = true;
-    _mDrag = _MascotDrag(e.pointer, e.position, Offset(_mx.value, _my.value))
-      ..add(e.position, e.timeStamp);
-    _m?.stretch(true);
-  }
-
-  void _mMove(PointerMoveEvent e) {
-    final d = _mDrag;
-    if (d == null || d.pointer != e.pointer) return;
-    final delta = e.position - d.start;
-    d.add(e.position, e.timeStamp);
-    if (!d.moved) {
-      if (delta.distance < 8) return;
-      d.moved = true;
-      for (final c in [_mx, _my, _ms, _mr]) {
-        c.stop();
-      }
-      setState(() => _mFlying = true);
-      Fx.play(Sfx.mascotGrab);
-      _m?.busy = true;
-      _m?.mood(Mood.wide);
-      _m?.stretch(false);
-      _ms.animateTo(
-        1.18,
-        duration: const Duration(milliseconds: 250),
-        curve: const BackOut(2),
-      );
-    }
-    _mx.value = d.origin.dx + delta.dx;
-    _my.value = d.origin.dy + delta.dy;
-    _mr.value = ((e.position.dx - d.samples.first.$1.dx) * .25).clamp(
-      -14.0,
-      14.0,
-    );
-    _m?.look((delta.dx / 60).clamp(-1.0, 1.0), (delta.dy / 60).clamp(-.6, 1.0));
-  }
-
-  void _mUp(PointerEvent e) {
-    final d = _mDrag;
-    if (d == null || d.pointer != e.pointer) return;
-    _mDrag = null;
-    if (!d.moved) {
-      _m?.stretch(false);
-      _m?.squish();
-      Fx.play(Sfx.mascotTap);
-      return;
-    }
-    final geo = Geo.of(context);
-    // Throw: project where the finger was heading (d = 0.99).
-    final v = d.velocity;
-    final c = Offset(_mx.value + 32, _my.value + 32);
-    final p = c + Offset(project(v.dx), project(v.dy));
-    final toDock =
-        p.dx > geo.panelRight - 110 &&
-        p.dy > geo.dockTopFor(geo.panelHeight) - 120;
-    _ctl.updateSettings(
-      (s) => toDock
-          ? s.copyWith(mascotOnDock: true)
-          : s.copyWith(mascotOnDock: false, mascotLeft: p.dx - 32),
-    );
-    final t = _mascotSpot(geo, ref.read(appProvider).settings);
-    _mTarget = t;
-    _m?.mood(Mood.open);
-    _m?.look(0, 0);
-    // Fly above everything to just over the spot, drop in, hop, tuck in.
-    const fly = Duration(milliseconds: 420);
-    _ms.animateTo(1, duration: fly, curve: Curves.easeOutCubic);
-    _mr.animateTo(0, duration: fly, curve: Curves.easeOutCubic);
-    _mx.animateTo(t.dx, duration: fly, curve: Curves.easeOutCubic);
-    _my
-        .animateTo(t.dy - 22, duration: fly, curve: Curves.easeOutCubic)
-        .whenCompleteOrCancel(() {
-          if (!mounted) return;
-          Fx.play(Sfx.mascotDrop);
-          Future.delayed(const Duration(milliseconds: 100), () => _m?.hop());
-          _my
-              .animateTo(
-                t.dy,
-                duration: const Duration(milliseconds: 450),
-                curve: const BackOut(2.4),
-              )
-              .whenCompleteOrCancel(() {
-                if (!mounted) return;
-                _m?.busy = false;
-                setState(() => _mFlying = false);
-              });
-        });
-  }
-
-  Widget _mascotView() {
-    return AnimatedBuilder(
-      key: _mascotHost,
-      animation: Listenable.merge([_mx, _my, _ms, _mr, _mo]),
-      builder: (context, child) => Positioned(
-        left: _mx.value,
-        top: _my.value,
-        child: IgnorePointer(
-          ignoring: _mo.value < .5,
-          child: Opacity(
-            opacity: _mo.value.clamp(0.0, 1.0),
-            child: Transform.rotate(
-              angle: _mr.value * math.pi / 180,
-              child: Transform.scale(scale: _ms.value, child: child),
-            ),
-          ),
-        ),
-      ),
-      child: Semantics(
-        label: '$appName mascot',
-        hint: 'Drag to move it',
-        child: Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: _mDown,
-          onPointerMove: _mMove,
-          onPointerUp: _mUp,
-          onPointerCancel: _mUp,
-          child: Mascot(key: _mascot, size: 64),
-        ),
-      ),
-    );
-  }
-
-  Offset _toGlobal(Offset local) {
-    final box = context.findRenderObject();
-    if (box is RenderBox && box.hasSize) return box.localToGlobal(local);
-    return local;
   }
 
   // ---------------------------------------------------------------- build
@@ -908,10 +730,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ref.listen(appProvider.select((x) => x.page), (a, b) {
       if (a == null || a == b) return;
       Fx.play(Sfx.flip);
-      _m?.duck();
     });
 
-    // While typing or editing the dock (and a mascot sitting on it) slide away.
+    // While typing or editing, the dock slides away and the notch closes.
     final away = _input != _Input.none;
     if (away != _awayShown) {
       _awayShown = away;
@@ -926,26 +747,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       }
     }
     _appearShrink = geo.appearanceShrink;
-    _defaultMascotLeft = geo.panelLeft + 198;
-    final spot = _mascotSpot(geo, d.settings);
-    // On the dock it steps away with the dock (typing) and while picking a
-    // theme (the dock moves up with the shrinking panel).
-    final onDock = spot.dx == geo.dockLeft + 1;
-    final mAway = (away || _appear) && onDock;
-    final mKey = Offset(spot.dx + (mAway ? 96 : 0), spot.dy);
-    if (_mKey != mKey) {
-      _mKey = mKey;
-      _mTarget = spot;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _settleMascot(spot, away: mAway);
-      });
-    }
     // Keep the edited row visible as the keyboard comes up.
     if (_input == _Input.edit && kb != _lastKb) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _keepEditVisible());
     }
     _lastKb = kb;
-    final mLayer = _mFlying ? 2 : (d.settings.mascotOnDock ? 1 : 0);
 
     // Panel height: rest, minus voice bar / theme panel, capped above the keyboard.
     _panelBase = geo.panelHeight;
@@ -957,7 +763,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _syncPanel();
     _hug.panelHeight = _panelH.value;
 
-    final dimTarget = _nudge
+    final dimTarget = _nudge || _heard != null
         ? .32
         : (_input != _Input.none || _tip)
         ? .18
@@ -986,11 +792,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             showUndo: _undo && d.canUndo,
             onUndo: _onUndo,
             onSettings: _openSettings,
-            contentRight: _contentRight,
             timerText: _countdownText,
           ),
         ),
-        if (mLayer == 0) _mascotView(),
         Positioned(
           left: geo.panelLeft,
           top: geo.panelTop,
@@ -1018,7 +822,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             ),
           ),
         ),
-        if (mLayer == 1) _mascotView(),
         AnimatedBuilder(
           animation: Listenable.merge([_panelH, _dockAway]),
           builder: (context, child) => Positioned(
@@ -1122,7 +925,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               link: _inputLink,
               showWhenUnlinked: false,
               child: SizedBox(
-                width: geo.panelWidth - 20,
+                width: geo.panelWidth - 16,
                 child: InputCard(
                   controller: _text,
                   focus: _focus,
@@ -1142,7 +945,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               link: _editLink,
               showWhenUnlinked: false,
               child: SizedBox(
-                width: _editLink.leaderSize?.width ?? geo.panelWidth - 20,
+                width: _editLink.leaderSize?.width ?? geo.panelWidth - 16,
                 child: InputCard(
                   controller: _text,
                   focus: _focus,
@@ -1153,7 +956,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   hint: 'To-do',
                   chip: editTask.due == null
                       ? null
-                      : dueLabel(editTask.due!, DateTime.now()),
+                      : whenLabel(
+                          editTask.due!,
+                          editTask.minutes,
+                          DateTime.now(),
+                        ),
                   onSubmit: () => _closeEdit(save: true),
                 ),
               ),
@@ -1194,7 +1001,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             ),
           ),
         ),
-        if (mLayer == 2) _mascotView(),
+        if (_heard != null && _askAt >= 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: geo.headerTop + 150,
+            child: Center(
+              child: _SlideUp(
+                key: ValueKey(_askAt),
+                from: 20,
+                child: AskDayCard(
+                  title: _heard![_askAt].title,
+                  choices: _heard![_askAt].choices!,
+                  now: ref.read(clockProvider)(),
+                  left: _heard!.where((p) => p.needsAnswer).length - 1,
+                  onPick: (d) {
+                    Fx.play(Sfx.tick);
+                    _answer(d);
+                  },
+                  onSkip: () {
+                    Fx.play(Sfx.tap);
+                    _answer(null);
+                  },
+                ),
+              ),
+            ),
+          ),
         if (_nudge)
           Positioned(
             left: 0,
@@ -1378,9 +1210,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           if (!d.flags.seenWelcome)
             Positioned.fill(
               child: Onboarding(
-                target:
-                    _toGlobal(Offset(_defaultMascotLeft, geo.headerTop + 6)) &
-                    const Size.square(64),
                 onReveal: () => _appIn.forward(from: 0),
                 onDone: _onboardingDone,
               ),
@@ -1389,14 +1218,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       ),
     );
 
-    final root = Listener(
-      // The mascot looks toward every touch.
-      onPointerDown: (e) {
-        if (!_pointerOnMascot) _m?.lookAt(e.position);
-        _pointerOnMascot = false;
-      },
-      child: body,
-    );
+    final root = body;
 
     return PopScope(
       canPop: !_anythingOpen && d.flags.seenWelcome,
@@ -1420,7 +1242,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
 /// Slides up into place with a small back-out (web tip card / edit bar).
 class _SlideUp extends StatefulWidget {
-  const _SlideUp({required this.child, this.from = 150});
+  const _SlideUp({super.key, required this.child, this.from = 150});
   final Widget child;
   final double from;
 
@@ -1535,28 +1357,5 @@ class _StateTipState extends State<_StateTip>
         ),
       ),
     );
-  }
-}
-
-/// One mascot drag: where it started and the last few samples (for velocity).
-class _MascotDrag {
-  _MascotDrag(this.pointer, this.start, this.origin);
-  final int pointer;
-  final Offset start;
-  final Offset origin;
-  bool moved = false;
-  final samples = <(Offset, Duration)>[];
-
-  void add(Offset p, Duration t) {
-    samples.add((p, t));
-    if (samples.length > 6) samples.removeAt(0);
-  }
-
-  /// Points per second over the recent samples.
-  Offset get velocity {
-    if (samples.length < 2) return Offset.zero;
-    final a = samples.first, b = samples.last;
-    final dt = math.max(16, (b.$2 - a.$2).inMilliseconds) / 1000;
-    return (b.$1 - a.$1) / dt;
   }
 }

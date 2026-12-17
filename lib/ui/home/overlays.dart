@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../config/app_config.dart';
+import '../../core/dates.dart';
 import '../../core/motion.dart';
 import '../theme/tokens.dart';
 import '../widgets/pressable.dart';
@@ -490,6 +491,169 @@ class _NudgeCardState extends State<NudgeCard>
                     fontSize: 17,
                     fontWeight: FontWeight.w600,
                     color: const Color(0xFFFFFFFF),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Asks which day a bare weekday meant ("Wednesday" → this one or the
+/// next), one to-do at a time. Shows the to-do so the question has context.
+class AskDayCard extends StatelessWidget {
+  const AskDayCard({
+    super.key,
+    required this.title,
+    required this.choices,
+    required this.now,
+    required this.onPick,
+    required this.onSkip,
+    this.left = 0,
+  });
+
+  final String title;
+  final (DateTime, DateTime) choices;
+  final DateTime now;
+  final ValueChanged<DateTime> onPick;
+  final VoidCallback onSkip;
+
+  /// Questions still waiting after this one.
+  final int left;
+
+  static const _wd = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final (a, b) = choices;
+    final day = _wd[a.weekday - 1];
+    Widget pill(DateTime d, String top, bool primary) => Expanded(
+      child: Pressable(
+        fx: null,
+        semanticLabel: '$top, ${dueLabel(d, now)}',
+        onTap: () => onPick(d),
+        child: Container(
+          height: 64,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            color: primary ? const Color(0xFF111111) : const Color(0xFFF1F1F1),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  top,
+                  style: TextStyle(
+                    fontFamily: Fonts.text,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: primary
+                        ? const Color(0xFFFFFFFF)
+                        : const Color(0xFF111111),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  shortDate(d),
+                  style: TextStyle(
+                    fontFamily: Fonts.text,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: primary
+                        ? const Color(0xB3FFFFFF)
+                        : const Color(0xFF8A8A8A),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return Container(
+      width: 334,
+      padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFFFF),
+        borderRadius: BorderRadius.circular(32),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x1F000000),
+            blurRadius: 30,
+            offset: Offset(0, 12),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'Which $day?',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: Fonts.text,
+                fontSize: 24,
+                height: 30 / 24,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -.4,
+                color: const Color(0xFF111111),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '“$title”',
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: Fonts.text,
+              fontSize: 15.5,
+              height: 20 / 15.5,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF8A8A8A),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              pill(a, dayDiff(now, a) == 0 ? 'Today' : 'This $day', true),
+              const SizedBox(width: 10),
+              pill(b, 'Next $day', false),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Pressable(
+            fx: null,
+            onTap: onSkip,
+            child: SizedBox(
+              height: 40,
+              child: Center(
+                child: Text(
+                  left > 0 ? 'No date  ·  $left more' : 'No date',
+                  style: TextStyle(
+                    fontFamily: Fonts.text,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF8A8A8A),
                   ),
                 ),
               ),

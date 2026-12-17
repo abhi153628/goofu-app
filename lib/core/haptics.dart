@@ -1,38 +1,45 @@
-import 'package:flutter/services.dart';
+import 'package:haptic_feedback/haptic_feedback.dart' as hf;
 
-/// Haptic vocabulary (web `HAP` table), tuned a step firmer so every
-/// press, snap and success is clearly felt.
-enum Hap { tap, select, tick, toggle, lift, success, warn, heavy }
+/// The real iOS feedback generators (UIImpact / UISelection /
+/// UINotification): soft, light, medium, rigid and heavy taps, the
+/// selection tick, and the success / warning / error patterns.
+enum Hap {
+  selection,
+  soft,
+  light,
+  medium,
+  rigid,
+  heavy,
+  success,
+  warning,
+  error,
+}
 
 class Haptics {
   Haptics._();
 
-  /// Tests turn this off so no platform calls are made.
+  /// Off in tests, and when the person turns Haptics off in Settings.
   static bool enabled = true;
 
-  static void _later(int ms, Future<void> Function() f) =>
-      Future.delayed(Duration(milliseconds: ms), f);
+  static final _clock = Stopwatch()..start();
+  static Duration? _last;
 
-  static void play(Hap kind) {
+  /// One haptic per action: a tap within 60 ms of the previous one is
+  /// dropped (a button press followed by its result would otherwise
+  /// buzz twice). Success / warning / error always play.
+  static void play(Hap h) {
     if (!enabled) return;
-    switch (kind) {
-      case Hap.tick:
-        HapticFeedback.selectionClick();
-      case Hap.select:
-      case Hap.tap:
-        HapticFeedback.lightImpact();
-      case Hap.toggle:
-      case Hap.lift:
-        HapticFeedback.mediumImpact();
-      case Hap.heavy:
-        HapticFeedback.heavyImpact();
-      case Hap.success:
-        // "da-dum": firm, then a lighter echo.
-        HapticFeedback.mediumImpact();
-        _later(70, HapticFeedback.lightImpact);
-      case Hap.warn:
-        HapticFeedback.heavyImpact();
-        _later(90, HapticFeedback.mediumImpact);
+    final now = _clock.elapsed;
+    final pattern = h == Hap.success || h == Hap.warning || h == Hap.error;
+    if (!pattern &&
+        _last != null &&
+        now - _last! < const Duration(milliseconds: 60)) {
+      return;
     }
+    _last = now;
+    // Never let feedback break an action (no plugin, no engine).
+    hf.Haptics.vibrate(
+      hf.HapticsType.values.byName(h.name),
+    ).catchError((Object _) {});
   }
 }
