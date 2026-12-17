@@ -17,7 +17,7 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     // Single place for the Android package name (same as the iOS bundle ID).
-    namespace = "io.github.abhi153628.todo"
+    namespace = "com.appsbysheks.fukdo"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -32,7 +32,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.github.abhi153628.todo"
+        applicationId = "com.appsbysheks.fukdo"
         minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

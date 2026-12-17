@@ -19,6 +19,10 @@ class ToastController extends ChangeNotifier {
   int _n = 0;
   int get n => _n;
 
+  /// Hides any toast at once (recording starts).
+  final hidden = ValueNotifier<int>(0);
+  void hide() => hidden.value++;
+
   /// [underline] is a word in [text] to underline (like the web `<u>`).
   void show(String text, {String? underline, VoidCallback? onTap}) {
     this.text = text;
@@ -50,6 +54,14 @@ class _ToastState extends State<Toast> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     widget.controller.addListener(_show);
+    widget.controller.hidden.addListener(_hide);
+  }
+
+  void _hide() {
+    _hold?.cancel();
+    if (_in.value == 0) return;
+    setState(() => _leaving = true);
+    _in.animateTo(0, duration: const Duration(milliseconds: 100));
   }
 
   void _show() {
@@ -71,6 +83,7 @@ class _ToastState extends State<Toast> with SingleTickerProviderStateMixin {
   void dispose() {
     _hold?.cancel();
     widget.controller.removeListener(_show);
+    widget.controller.hidden.removeListener(_hide);
     _in.dispose();
     super.dispose();
   }
@@ -181,7 +194,7 @@ class _VoiceBarState extends State<VoiceBar> {
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: 'Recording. Tap the red button again to stop.',
+      label: 'Recording. Tap the record button again to stop.',
       liveRegion: true,
       child: Container(
         decoration: BoxDecoration(

@@ -5,12 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../core/dates.dart';
-import '../../core/haptics.dart';
 import '../../core/motion.dart';
 import '../../state/app_controller.dart';
+import '../mascot/mascot.dart' show BackOut;
 import '../theme/tokens.dart';
-import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
+import '../../services/fx.dart';
+
+final _chipsKey = GlobalKey();
 
 /// Filter chips (or a page title), the undo button and settings.
 class Header extends ConsumerWidget {
@@ -20,8 +22,12 @@ class Header extends ConsumerWidget {
     required this.showUndo,
     required this.onUndo,
     required this.onSettings,
+    required this.contentRight,
     this.timerText,
   });
+
+  /// Right edge of the title or chips (the mascot sits just after it).
+  final ValueNotifier<double> contentRight;
 
   final double width;
   final bool showUndo;
@@ -45,7 +51,32 @@ class Header extends ConsumerWidget {
     final filter = chips.contains(d.filter) ? d.filter : 'All';
     final dur = reduceMotionOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 150);
+        : const Duration(milliseconds: 200);
+    final titleStyle = TextStyle(
+      fontFamily: Fonts.text,
+      fontSize: 30,
+      height: 40 / 30,
+      fontWeight: FontWeight.w800,
+      letterSpacing: -.7,
+      color: t.text,
+    );
+    final tp = TextPainter(
+      text: TextSpan(text: title, style: titleStyle),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout(maxWidth: math.max(0, width - 26 - 120));
+    final titleRight = 26 + tp.width;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!show) {
+        contentRight.value = titleRight;
+        return;
+      }
+      final box = _chipsKey.currentContext?.findRenderObject();
+      if (box is RenderBox && box.hasSize) {
+        contentRight.value = 16 + box.size.width;
+      }
+    });
 
     return SizedBox(
       height: 40,
@@ -54,25 +85,57 @@ class Header extends ConsumerWidget {
         clipBehavior: Clip.none,
         children: [
           Positioned(
-            left: 28,
+            left: 26,
             top: 0,
             right: 120,
             child: IgnorePointer(
               child: AnimatedOpacity(
                 opacity: show ? 0 : 1,
                 duration: dur,
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 30,
-                      height: 40 / 30,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -.6,
-                      color: t.text,
+                // The title springs in from below whenever the page changes.
+                child: AnimatedSwitcher(
+                  duration: reduceMotionOf(context)
+                      ? reducedFade
+                      : const Duration(milliseconds: 420),
+                  switchInCurve: Curves.linear,
+                  switchOutCurve: Curves.easeIn,
+                  layoutBuilder: (cur, prev) => Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [...prev, ?cur],
+                  ),
+                  transitionBuilder: (child, a) => FadeTransition(
+                    opacity: CurvedAnimation(
+                      parent: a,
+                      curve: const Interval(0, .6),
+                    ),
+                    child: SlideTransition(
+                      position:
+                          Tween(
+                            begin: const Offset(0, .35),
+                            end: Offset.zero,
+                          ).animate(
+                            CurvedAnimation(
+                              parent: a,
+                              curve: const BackOut(1.8),
+                            ),
+                          ),
+                      child: ScaleTransition(
+                        scale: Tween(begin: .9, end: 1.0).animate(
+                          CurvedAnimation(parent: a, curve: const BackOut(1.8)),
+                        ),
+                        alignment: Alignment.centerLeft,
+                        child: child,
+                      ),
+                    ),
+                  ),
+                  child: Semantics(
+                    key: ValueKey(title),
+                    header: true,
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: titleStyle,
                     ),
                   ),
                 ),
@@ -89,18 +152,17 @@ class Header extends ConsumerWidget {
                 duration: dur,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxWidth: math.max(100, width - 16 - 26 - 104),
+                    maxWidth: math.max(100, width - 16 - 26 - 40 - 64),
                   ),
-                  child: Glass(
-                    radius: BorderRadius.circular(20),
-                    tint: t.panel,
-                    tintOpacity: .75,
-                    edgeOpacity: .7,
-                    solid: t.panel,
-                    padding: const EdgeInsets.all(6),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
+                  child: Container(
+                    key: _chipsKey,
+                    height: 40,
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: t.panel,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: _FadeEdges(
                       child: Row(
                         children: [
                           for (var i = 0; i < chips.length; i++) ...[
@@ -109,7 +171,7 @@ class Header extends ConsumerWidget {
                               label: chips[i],
                               selected: chips[i] == filter,
                               onTap: () {
-                                Haptics.play(Hap.select);
+                                Fx.play(Sfx.tap);
                                 ref
                                     .read(appProvider.notifier)
                                     .setFilter(chips[i]);
@@ -143,11 +205,18 @@ class Header extends ConsumerWidget {
                     semanticLabel: 'Settings',
                     child: SizedBox.square(
                       dimension: 40,
-                      child: Glass(
-                        radius: BorderRadius.circular(20),
-                        tint: t.setBg,
-                        tintOpacity: .8,
-                        solid: t.setBg,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: t.setBg,
+                          shape: BoxShape.circle,
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x0A000000),
+                              blurRadius: 2,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
+                        ),
                         child: Center(
                           child: CustomPaint(
                             size: const Size.square(24),
@@ -182,34 +251,41 @@ class _Chip extends StatelessWidget {
     final t = AppTheme.of(context);
     return Pressable(
       onTap: onTap,
-      haptic: null,
+      fx: null,
       scale: .96,
       semanticLabel: '$label filter${selected ? ', selected' : ''}',
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        height: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? t.chipSel : t.chipBg,
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0A000000),
-              blurRadius: 2,
-              offset: Offset(0, 1),
+      child: TweenAnimationBuilder<double>(
+        key: ValueKey(selected),
+        tween: Tween(begin: selected ? .86 : 1, end: 1),
+        duration: const Duration(milliseconds: 380),
+        curve: const BackOut(3),
+        builder: (_, v, child) => Transform.scale(scale: v, child: child),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 13),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? t.chipSel : t.chipBg,
+            borderRadius: BorderRadius.circular(15),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0A000000),
+                blurRadius: 2,
+                offset: Offset(0, 1),
+              ),
+            ],
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontFamily: Fonts.rounded,
+              fontWeight: FontWeight.w800,
+              fontSize: 13,
+              height: 1,
+              letterSpacing: .2,
+              color: selected ? t.chipSelText : t.text,
             ),
-          ],
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontFamily: Fonts.rounded,
-            fontWeight: FontWeight.w800,
-            fontSize: 13,
-            height: 1,
-            letterSpacing: .2,
-            color: selected ? t.chipSelText : t.text,
           ),
         ),
       ),
@@ -233,7 +309,7 @@ class _UndoButton extends StatelessWidget {
         curve: visible ? Curves.easeOutBack : Curves.easeIn,
         child: Pressable(
           onTap: onTap,
-          haptic: Hap.select,
+          fx: Sfx.undo,
           semanticLabel: 'Undo',
           child: Container(
             width: 40,
@@ -309,4 +385,60 @@ class _Rays extends CustomPainter {
 
   @override
   bool shouldRepaint(_Rays old) => old.color != color;
+}
+
+/// Horizontal chip strip. When it overflows, the hidden side fades out
+/// instead of cutting a chip in half.
+class _FadeEdges extends StatefulWidget {
+  const _FadeEdges({required this.child});
+  final Widget child;
+
+  @override
+  State<_FadeEdges> createState() => _FadeEdgesState();
+}
+
+class _FadeEdgesState extends State<_FadeEdges> {
+  bool _left = false, _right = false;
+
+  bool _onMetrics(ScrollMetrics m) {
+    final l = m.extentBefore > 1, r = m.extentAfter > 1;
+    if (l != _left || r != _right) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() {
+          _left = l;
+          _right = r;
+        });
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const clear = Color(0x00000000), solid = Color(0xFF000000);
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) => _onMetrics(n.metrics),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) => _onMetrics(n.metrics),
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (r) => LinearGradient(
+            colors: [
+              _left ? clear : solid,
+              solid,
+              solid,
+              _right ? clear : solid,
+            ],
+            stops: [0, 22 / r.width, 1 - 22 / r.width, 1],
+          ).createShader(r),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
 }

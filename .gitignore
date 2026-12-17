@@ -57,3 +57,6 @@ private_keys/
 reference/
 .agents/
 skills-lock.json
+
+# Generated screenshots (flutter test test_visual --update-goldens)
+test_visual/shots/

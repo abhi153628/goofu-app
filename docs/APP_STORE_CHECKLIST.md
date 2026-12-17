@@ -5,7 +5,7 @@
 | Apple rule | How the app handles it |
 |---|---|
 | 5.1.1 Purpose strings | Clear microphone and speech-recognition texts in `ios/Runner/Info.plist`. |
-| 5.1.1 Ask in context | Microphone/speech are asked only when you first tap the red button. Notifications are asked only after the "Loving … so far?" card (single **Continue** button, then the system prompt) or when you switch a nudge on. Nothing is asked at launch. |
+| 5.1.1 Ask in context | Microphone/speech are asked only when you first tap the record button. Notifications are asked only after the "Loving … so far?" card (single **Continue** button, then the system prompt) or when you switch a nudge on. Nothing is asked at launch. |
 | 5.1.1(v) Account deletion | No accounts exist. "Erase All Data" deletes everything on the device. |
 | 5.1.2 Privacy policy | In-app link (Settings → About & Support) and a hosted page in `docs/privacy.html`. |
 | Privacy manifest | `ios/Runner/PrivacyInfo.xcprivacy`: no tracking, no collected data, required-reason APIs declared. |
@@ -18,9 +18,9 @@
 
 ## You must still do
 
-1. **App name (guideline 4.1 Copycats / 5.2 IP).** The web reference copies the look and flows of an existing App Store app. Pick a name that is clearly yours and not close to any existing app, and use your own icon and screenshots. Apple can reject apps that look like a copy of another app.
+1. **Look-alike risk (guideline 4.1 Copycats).** The name is now Fukdo and the mascot is your own, but the layout and flows still follow an existing App Store app closely. Use your own icon and screenshots, and write your own description, so the app clearly stands on its own.
 2. **Icon:** 1024 × 1024 PNG, no transparency, no rounded corners, your own artwork.
 3. **Screenshots:** real screenshots of this app (no other device frames or other brands).
 4. **Support URL and privacy URL** must open. They work after GitHub Pages is on (Repo → Settings → Pages → Branch `main`, folder `/docs`).
-5. **Welcome artwork:** `assets/art/welcome_scene.svg` is stand-in art from the web reference. Replace it with your own before release if you want a unique look.
+5. **"Already have an account? Login"** from the web onboarding is left out on purpose: the app has no accounts, and a login link that does nothing is a 2.1 rejection.
 6. **Paywall:** keep `paywallEnabled = false` until real in-app purchases (RevenueCat) are added and tested. Turning it on without products would be a rejection (2.1).

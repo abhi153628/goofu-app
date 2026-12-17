@@ -2,10 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 
-import '../../core/haptics.dart';
 import '../../core/motion.dart';
 import '../theme/tokens.dart';
 import '../widgets/glass.dart';
+import '../../services/fx.dart';
 
 /// Data for the dark glass popup menu.
 class MenuSpec {
@@ -47,7 +47,7 @@ class _GlassMenuState extends State<GlassMenu>
 
   Future<void> _close([String? pick]) async {
     if (pick != null) {
-      Haptics.play(Hap.select);
+      Fx.play(Sfx.tick);
       widget.spec.onPick(pick);
     }
     await _c.animateBack(0, duration: const Duration(milliseconds: 120));
@@ -180,7 +180,7 @@ class _TimePickerPopState extends State<TimePickerPop>
   }
 
   Future<void> _done() async {
-    Haptics.play(Hap.select);
+    Fx.play(Sfx.tap);
     widget.spec.onDone(_m);
     await _c.animateBack(0, duration: const Duration(milliseconds: 150));
     widget.onClose();
@@ -273,7 +273,7 @@ class _TimePickerPopState extends State<TimePickerPop>
                           _m % 60,
                         ),
                         onDateTimeChanged: (d) {
-                          Haptics.play(Hap.tick);
+                          Fx.play(Sfx.tick);
                           _m = d.hour * 60 + d.minute;
                         },
                       ),

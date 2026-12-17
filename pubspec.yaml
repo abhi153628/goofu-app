@@ -19,9 +19,10 @@ dependencies:
   timezone: ^0.11.2
   flutter_timezone: ^5.1.1
   url_launcher: ^6.3.3
-  audioplayers: ^6.7.1
   phosphor_flutter: ^2.1.0
   flutter_svg: ^2.3.4
+  flutter_soloud: ^4.1.7
+  audio_session: ^0.2.4
 
 dev_dependencies:
   flutter_test:
@@ -77,14 +78,14 @@ flutter_launcher_icons:
   adaptive_icon_background: "#ED1755"
   adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
 
-# Launch screen: the default theme's background, no logo yet. Run:
+# Launch screen: the default theme's background (black), no logo yet. Run:
 #   dart run flutter_native_splash:create
 flutter_native_splash:
-  color: "#FFFFFF"
-  color_dark: "#FFFFFF"
+  color: "#000000"
+  color_dark: "#000000"
   android_12:
-    color: "#FFFFFF"
-    color_dark: "#FFFFFF"
+    color: "#000000"
+    color_dark: "#000000"
   ios: true
   android: true
   web: false

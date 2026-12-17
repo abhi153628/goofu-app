@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-import '../../core/haptics.dart';
 import '../../core/motion.dart';
 import '../../core/notch.dart';
 import '../../data/models.dart';
@@ -14,6 +13,7 @@ import '../../state/app_controller.dart';
 import '../theme/tokens.dart';
 import 'hug.dart';
 import 'task_card.dart';
+import '../../services/fx.dart';
 
 /// What the panel needs from the home screen.
 class PanelCallbacks {
@@ -37,6 +37,7 @@ class TaskPanel extends ConsumerStatefulWidget {
     super.key,
     required this.width,
     required this.height,
+    required this.depth,
     required this.hug,
     required this.scroll,
     required this.callbacks,
@@ -49,6 +50,9 @@ class TaskPanel extends ConsumerStatefulWidget {
 
   final double width;
   final ValueListenable<double> height;
+
+  /// Notch depth: full while the dock is shown, 0 while it slides away.
+  final ValueListenable<double> depth;
   final HugController hug;
   final ScrollController scroll;
   final PanelCallbacks callbacks;
@@ -67,7 +71,7 @@ class TaskPanel extends ConsumerStatefulWidget {
 }
 
 class _TaskPanelState extends ConsumerState<TaskPanel>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final _flip = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 110),
@@ -77,13 +81,30 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
   bool _fade = false;
   bool _secondHalf = false;
   bool _dragging = false;
-  double _settle = 1;
+
+  // .98 → 1 settle after a flip, and the rows rising in one after another.
+  late final _settle = AnimationController(
+    vsync: this,
+    value: 1,
+    duration: const Duration(milliseconds: 300),
+  );
+  late final _enter = AnimationController(
+    vsync: this,
+    value: 1,
+    duration: const Duration(milliseconds: 520),
+  );
 
   @override
   void initState() {
     super.initState();
     widget.scroll.addListener(widget.hug.schedule);
     widget.height.addListener(_onHeight);
+    widget.depth.addListener(_onDepth);
+  }
+
+  void _onDepth() {
+    widget.hug.depth = widget.depth.value;
+    widget.hug.schedule();
   }
 
   @override
@@ -108,7 +129,10 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
   void dispose() {
     widget.scroll.removeListener(widget.hug.schedule);
     widget.height.removeListener(_onHeight);
+    widget.depth.removeListener(_onDepth);
     _flip.dispose();
+    _settle.dispose();
+    _enter.dispose();
     super.dispose();
   }
 
@@ -141,19 +165,8 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
     widget.hug.paused = false;
     widget.hug.schedule();
     if (!mounted) return;
-    // .98 → 1 over 300 ms
-    final start = DateTime.now();
-    void tick(Duration _) {
-      if (!mounted) return;
-      final p = (DateTime.now().difference(start).inMilliseconds / 300).clamp(
-        0.0,
-        1.0,
-      );
-      setState(() => _settle = .98 + .02 * Curves.easeOut.transform(p));
-      if (p < 1) WidgetsBinding.instance.scheduleFrameCallback(tick);
-    }
-
-    WidgetsBinding.instance.scheduleFrameCallback(tick);
+    _settle.forward(from: 0);
+    _enter.forward(from: 0);
   }
 
   void _jumpTop() {
@@ -171,14 +184,14 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
       });
     }
     final t = AppTheme.of(context);
-    return ValueListenableBuilder<double>(
-      valueListenable: widget.height,
-      builder: (context, h, _) {
-        final size = Size(widget.width, h);
+    return AnimatedBuilder(
+      animation: Listenable.merge([widget.height, widget.depth]),
+      builder: (context, _) {
+        final size = Size(widget.width, widget.height.value);
+        final depth = widget.depth.value;
         return SizedBox.fromSize(
           size: size,
-          child: CustomPaint(
-            painter: _PanelShadow(size),
+          child: RepaintBoundary(
             child: AnimatedBuilder(
               animation: _flip,
               builder: (context, child) {
@@ -197,30 +210,23 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
               },
               child: ClipPath(
                 key: widget.hug.panelKey,
-                clipper: _NotchClipper(),
+                clipper: _NotchClipper(depth),
                 child: ColoredBox(
                   color: t.panel,
                   child: Stack(
                     children: [
                       Positioned.fill(child: _list(context, t)),
-                      // grab handle
-                      Positioned(
-                        top: 12,
-                        left: widget.width / 2 - 22,
-                        child: IgnorePointer(
-                          child: Container(
-                            width: 44,
-                            height: 5,
-                            decoration: BoxDecoration(
-                              color: t.card.withValues(alpha: .9),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                          ),
-                        ),
-                      ),
                       Positioned.fill(
                         child: IgnorePointer(
-                          child: CustomPaint(painter: _PanelLine(size, t.dark)),
+                          child: CustomPaint(
+                            painter: _PanelLine(
+                              size,
+                              depth,
+                              t.dark
+                                  ? const Color(0x12FFFFFF)
+                                  : t.card.withValues(alpha: .85),
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -249,8 +255,11 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
     slivers.add(
       SliverToBoxAdapter(child: SizedBox(height: widget.extraBottom)),
     );
-    return Transform.scale(
-      scale: _settle,
+    return ScaleTransition(
+      scale: Tween(
+        begin: .98,
+        end: 1.0,
+      ).animate(CurvedAnimation(parent: _settle, curve: Curves.easeOut)),
       child: MediaQuery(
         // 10 pt before a drag picks a direction (swipe vs scroll).
         data: MediaQuery.of(
@@ -268,7 +277,7 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
             ),
             slivers: [
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(10, 28, 10, 10),
+                padding: const EdgeInsets.fromLTRB(8, 14, 8, 10),
                 sliver: SliverMainAxisGroup(slivers: slivers),
               ),
             ],
@@ -305,18 +314,18 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
           child: _Hint(
             icon: PhosphorIconsBold.sparkle,
             text:
-                'Nothing to do yet.\nTap the yellow button to type a to-do, or the red one to say it.',
+                'Nothing to do yet.\nTap + to type a to-do, or the record button below it to say it.',
           ),
         ),
       SliverReorderableList(
         itemCount: rows.length,
         onReorderStart: (_) {
-          Haptics.play(Hap.lift);
+          Fx.play(Sfx.dragLift);
           setState(() => _dragging = true);
         },
         onReorderEnd: (_) => setState(() => _dragging = false),
         onReorder: (a, b) {
-          Haptics.play(Hap.select);
+          Fx.play(Sfx.dragDrop);
           ref.read(appProvider.notifier).reorderTodo(rows, a, b);
         },
         proxyDecorator: _proxy,
@@ -337,7 +346,11 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
                   !d.processing.contains(id) &&
                   !d.leaving.containsKey(id) &&
                   !d.deleting.contains(id),
-              child: _card(d, task, CardKind.todo, now),
+              child: _Rise(
+                index: i,
+                anim: _enter,
+                child: _card(d, task, CardKind.todo, now),
+              ),
             ),
           );
         },
@@ -386,7 +399,11 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
       },
       itemBuilder: (_, i) => KeyedSubtree(
         key: ValueKey(d.upcoming[i].id),
-        child: _card(d, d.upcoming[i], CardKind.upcoming, now),
+        child: _Rise(
+          index: i,
+          anim: _enter,
+          child: _card(d, d.upcoming[i], CardKind.upcoming, now),
+        ),
       ),
     );
   }
@@ -401,9 +418,9 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
     }
     return SliverReorderableList(
       itemCount: d.done.length,
-      onReorderStart: (_) => Haptics.play(Hap.lift),
+      onReorderStart: (_) => Fx.play(Sfx.dragLift),
       onReorder: (a, b) {
-        Haptics.play(Hap.select);
+        Fx.play(Sfx.dragDrop);
         ref.read(appProvider.notifier).reorderDone(a, b);
       },
       proxyDecorator: _proxy,
@@ -413,7 +430,11 @@ class _TaskPanelState extends ConsumerState<TaskPanel>
           key: ValueKey(task.id),
           child: _DelayedDrag(
             index: i,
-            child: _card(d, task, CardKind.done, now),
+            child: _Rise(
+              index: i,
+              anim: _enter,
+              child: _card(d, task, CardKind.done, now),
+            ),
           ),
         );
       },
@@ -475,7 +496,7 @@ class _EndLine extends StatelessWidget {
       child: Center(
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          width: 120,
+          width: 238,
           height: 4,
           decoration: BoxDecoration(
             color: active ? Tokens.blue : color.withValues(alpha: .9),
@@ -595,56 +616,73 @@ class _EmptyDone extends StatelessWidget {
 }
 
 class _NotchClipper extends CustomClipper<Path> {
+  _NotchClipper(this.depth);
+  final double depth;
+
   @override
-  Path getClip(Size size) => Notch.path(size);
+  Path getClip(Size size) => Notch.path(size, depth: depth);
 
   @override
   bool shouldReclip(_NotchClipper old) => true;
 }
 
-/// Soft drop shadow under the notched shape.
-class _PanelShadow extends CustomPainter {
-  _PanelShadow(this.size);
-  final Size size;
-
-  @override
-  void paint(Canvas canvas, Size s) {
-    final p = Notch.path(s);
-    canvas.drawPath(
-      p.shift(const Offset(0, 10)),
-      Paint()
-        ..color = const Color(0x12141428)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
-    );
-    canvas.drawPath(
-      p.shift(const Offset(0, 1)),
-      Paint()
-        ..color = const Color(0x0A141428)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_PanelShadow old) => old.size != size;
-}
-
-/// 1.5 pt inner light line along the whole shape.
+/// 1.5 pt inner line along the whole shape.
 class _PanelLine extends CustomPainter {
-  _PanelLine(this.size, this.dark);
+  _PanelLine(this.size, this.depth, this.color);
   final Size size;
-  final bool dark;
+  final double depth;
+
+  /// Follows the theme (card at 85 %, a faint white on dark themes).
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size s) {
     canvas.drawPath(
-      Notch.path(s),
+      Notch.path(s, depth: depth),
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3
-        ..color = Color.fromRGBO(255, 255, 255, dark ? .08 : .85),
+        ..color = color,
     );
   }
 
   @override
-  bool shouldRepaint(_PanelLine old) => old.size != size || old.dark != dark;
+  bool shouldRepaint(_PanelLine old) =>
+      old.size != size || old.depth != depth || old.color != color;
+}
+
+/// A row rising into place after a page flip (staggered by [index]).
+class _Rise extends StatelessWidget {
+  const _Rise({required this.index, required this.anim, required this.child});
+  final int index;
+  final Animation<double> anim;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final start = (index.clamp(0, 7)) * .06;
+    final a = CurvedAnimation(
+      parent: anim,
+      curve: Interval(
+        start,
+        (start + .55).clamp(0.0, 1.0),
+        curve: const Cubic(.2, 1.25, .4, 1),
+      ),
+    );
+    return AnimatedBuilder(
+      animation: a,
+      child: child,
+      builder: (_, child) {
+        final v = a.value;
+        if (v >= 1) return child!;
+        return Opacity(
+          opacity: v.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, 14 * (1 - v)),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
 }

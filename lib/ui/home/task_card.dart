@@ -3,12 +3,12 @@ import 'package:flutter/widgets.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../core/dates.dart';
-import '../../core/haptics.dart';
 import '../../core/motion.dart';
 import '../../data/models.dart';
 import '../theme/tokens.dart';
 import '../widgets/ring_icon.dart';
 import 'hug.dart';
+import '../../services/fx.dart';
 
 enum CardKind { todo, done, upcoming }
 
@@ -209,7 +209,7 @@ class _TaskCardState extends State<TaskCard>
     _slide.value = x;
     final passed = _dir != 0 && _allowed(_dir) && x * _dir > _swipeThreshold;
     if (passed != _passed) {
-      Haptics.play(Hap.tick);
+      Fx.play(Sfx.tick);
       setState(() => _passed = passed);
     }
   }
@@ -246,22 +246,13 @@ class _TaskCardState extends State<TaskCard>
       key: _boxKey,
       decoration: BoxDecoration(
         color: t.card,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x06000000),
-            blurRadius: 1,
-            offset: Offset(0, 1),
-          ),
-          BoxShadow(
-            color: Color(0x0A141428),
-            blurRadius: 10,
-            offset: Offset(0, 3),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(22),
       ),
       child: body,
     );
+    // Hide the card under the edit field, but keep painting the anchor
+    // (an opacity of 0 skips painting, and the field would lose its place).
+    body = Opacity(opacity: widget.hidden ? 0 : 1, child: body);
     if (widget.link != null) {
       body = CompositedTransformTarget(link: widget.link!, child: body);
     }
@@ -320,9 +311,7 @@ class _TaskCardState extends State<TaskCard>
         opacity: _collapse,
         child: Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: RepaintBoundary(
-            child: Opacity(opacity: widget.hidden ? 0 : 1, child: card),
-          ),
+          child: RepaintBoundary(child: card),
         ),
       ),
     );
@@ -389,17 +378,17 @@ class _TaskCardState extends State<TaskCard>
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            height: hasChips ? 50 : 54,
+            height: hasChips ? 50 : 52,
             child: Row(
               children: [
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: widget.onRing,
                   child: SizedBox(
-                    width: 50,
+                    width: 48,
                     height: double.infinity,
                     child: Padding(
-                      padding: EdgeInsets.only(left: 16, top: hasChips ? 4 : 0),
+                      padding: EdgeInsets.only(left: 15, top: hasChips ? 4 : 0),
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: ring,
@@ -415,10 +404,10 @@ class _TaskCardState extends State<TaskCard>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 18,
-                        height: 24 / 18,
+                        fontSize: 21,
+                        height: 26 / 21,
                         fontWeight: FontWeight.w600,
-                        letterSpacing: -.3,
+                        letterSpacing: -.45,
                         color: titleColor,
                         decoration: (isDone || widget.deleting)
                             ? TextDecoration.lineThrough
@@ -434,7 +423,7 @@ class _TaskCardState extends State<TaskCard>
           ),
           if (hasChips)
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 2, 12, 0),
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
               child: Row(
                 children: [
                   DateChip(
@@ -468,10 +457,10 @@ class _TaskCardState extends State<TaskCard>
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 18,
-                height: 23 / 18,
+                fontSize: 21,
+                height: 26 / 21,
                 fontWeight: FontWeight.w600,
-                letterSpacing: -.3,
+                letterSpacing: -.4,
                 color: t.text,
               ),
             ),

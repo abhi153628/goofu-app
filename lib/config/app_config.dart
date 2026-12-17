@@ -4,11 +4,15 @@
 /// run: `dart run tool/set_app_name.dart "Your Name"`.
 library;
 
-const appName = 'APP_NAME';
+const appName = 'Fukdo';
 
 /// When false, every theme is free, the paywall never shows and no purchase
 /// code runs. Flip to true only after a real [PurchaseService] is wired up.
 const paywallEnabled = false;
+
+/// iOS bundle ID and Android applicationId. Mirrored in ios/Runner.xcodeproj,
+/// android/app/build.gradle.kts and the TestFlight workflow. Never change it after the first upload.
+const bundleId = 'com.appsbysheks.fukdo';
 
 /// Public pages (hosted from /docs with GitHub Pages). Apple asks for a
 /// privacy policy link inside the app and in App Store Connect.

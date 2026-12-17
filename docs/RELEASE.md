@@ -3,7 +3,7 @@
 You never need a Mac. GitHub builds the iPhone app on its own Mac computers
 (free for public repositories) and uploads it to App Store Connect.
 
-App ID used everywhere: **`io.github.abhi153628.todo`**
+App ID used everywhere: **`com.appsbysheks.fukdo`**
 
 ---
 
@@ -25,13 +25,13 @@ Wait until Apple confirms it (can take 1–2 days).
 ### 2. Register the Bundle ID
 1. Open <https://developer.apple.com/account/resources/identifiers/list>
 2. Click **+** → **App IDs** → **App** → Continue.
-3. Description: anything (e.g. `Todo app`). Bundle ID: **Explicit** → `io.github.abhi153628.todo`
+3. Description: anything (e.g. `Todo app`). Bundle ID: **Explicit** → `com.appsbysheks.fukdo`
 4. Capabilities: leave everything off (the app needs none). Click **Continue** → **Register**.
 
 ### 3. Create the app in App Store Connect
 1. Open <https://appstoreconnect.apple.com/apps> → **+** → **New App**.
 2. Platform **iOS**, Name = your final app name (must be unique on the App Store, max 30 characters),
-   Primary language English, Bundle ID `io.github.abhi153628.todo`, SKU e.g. `todo-001`, Full Access.
+   Primary language English, Bundle ID `com.appsbysheks.fukdo`, SKU e.g. `todo-001`, Full Access.
 
 ### 4. Create an App Store Connect API key
 1. Open <https://appstoreconnect.apple.com/access/integrations/api> (Users and Access → Integrations).
@@ -95,7 +95,7 @@ In App Store Connect → your app → the version page (1.0 Prepare for Submissi
 | Version / Copyright | `1.0` / `2026 Your Name` |
 | Build | pick the TestFlight build |
 | Sign-In required | **No** |
-| Review notes | "No account needed. Tap the yellow + to add a to-do, the red button to add one by voice. Settings is the round button top right." |
+| Review notes | "No account needed. No sign-in. First screen: tap Get Started. Tap + to add a to-do, the round button under it to add one by voice. Settings is the round button top right." |
 
 **App Information:** Category **Productivity**. Privacy Policy URL: `https://abhi153628.github.io/goofu-app/privacy.html`.
 **App Privacy:** answer **"No, we do not collect data from this app."**

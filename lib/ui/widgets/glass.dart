@@ -29,9 +29,19 @@ const _satMatrix = <double>[
   0,
 ];
 
-final _glassFilter = ui.ImageFilter.compose(
-  outer: const ui.ColorFilter.matrix(_satMatrix),
-  inner: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20, tileMode: TileMode.mirror),
+final _filters = <double, ui.ImageFilter>{};
+
+/// Blur + saturation 1.8 (cached per blur size).
+ui.ImageFilter glassFilter(double sigma) => _filters.putIfAbsent(
+  sigma,
+  () => ui.ImageFilter.compose(
+    outer: const ui.ColorFilter.matrix(_satMatrix),
+    inner: ui.ImageFilter.blur(
+      sigmaX: sigma,
+      sigmaY: sigma,
+      tileMode: TileMode.mirror,
+    ),
+  ),
 );
 
 /// A frosted surface: blur 20 + saturation 1.8, a tint and a light edge.
@@ -47,7 +57,11 @@ class Glass extends StatelessWidget {
     this.solid,
     this.child,
     this.padding,
+    this.blur = 20,
   });
+
+  /// Blur sigma: 20 for menus and the edit bar, 30 for sheets.
+  final double blur;
 
   final BorderRadius radius;
   final Color tint;
@@ -79,7 +93,7 @@ class Glass extends StatelessWidget {
     if (noBlur) return body;
     return ClipRRect(
       borderRadius: radius,
-      child: BackdropFilter.grouped(filter: _glassFilter, child: body),
+      child: BackdropFilter.grouped(filter: glassFilter(blur), child: body),
     );
   }
 }

@@ -1,4 +1,4 @@
-# APP_NAME — a playful voice to-do app (Flutter)
+# Fukdo — a playful voice to-do app (Flutter)
 
 iOS and Android app rebuilt from the web prototype: notched panel with a glass dock,
 voice to-dos, four task states, swipe / drag / undo, 12 themes, daily nudges.
@@ -15,7 +15,7 @@ flutter test
 | What | Where |
 |---|---|
 | App name, paywall switch, policy links | `lib/config/app_config.dart` (rename with `dart run tool/set_app_name.dart "Name"`) |
-| Bundle ID / package | `io.github.abhi153628.todo` — iOS `project.pbxproj`, Android `android/app/build.gradle.kts`, workflow `BUNDLE_ID` |
+| Bundle ID / package | `com.appsbysheks.fukdo` — iOS `project.pbxproj`, Android `android/app/build.gradle.kts`, workflow `BUNDLE_ID` |
 | Themes (12, from the web `THEMES`) | `lib/ui/theme/tokens.dart` |
 | Notch shape + card "hug" | `lib/core/notch.dart`, `lib/ui/home/hug.dart` |
 | Springs, rubber band, projection | `lib/core/motion.dart` |

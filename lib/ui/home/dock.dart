@@ -3,15 +3,15 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import '../../core/notch.dart';
 import '../../state/app_controller.dart';
 import '../theme/tokens.dart';
-import '../widgets/curved_label.dart';
-import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
+import 'geometry.dart';
 
-/// The glass pill in the notch: Completed, Add, Record, Upcoming.
+/// The dock in the bottom-right cut-out: the Completed circle, a pill with
+/// + and record, and the Upcoming circle (reference screenshot style).
 class Dock extends ConsumerStatefulWidget {
   const Dock({
     super.key,
@@ -36,6 +36,10 @@ class Dock extends ConsumerStatefulWidget {
   /// Blink the record button (tip card is open).
   final bool hint;
 
+  static const side = 62.0;
+  static const gap = 8.0;
+  static const pillH = Notch.dockH - 2 * side - 2 * gap; // 136
+
   @override
   ConsumerState<Dock> createState() => _DockState();
 }
@@ -47,7 +51,11 @@ class _DockState extends ConsumerState<Dock> with TickerProviderStateMixin {
   );
   late final _badge = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 200),
+    duration: const Duration(milliseconds: 420),
+  );
+  late final _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
   );
   Timer? _blink;
   bool _blinkOn = false;
@@ -73,6 +81,14 @@ class _DockState extends ConsumerState<Dock> with TickerProviderStateMixin {
         ..stop()
         ..value = 0;
     }
+    // A soft breathing ring while recording.
+    if (widget.recording && !_pulse.isAnimating) {
+      _pulse.repeat();
+    } else if (!widget.recording && _pulse.isAnimating) {
+      _pulse
+        ..stop()
+        ..value = 0;
+    }
     if (widget.hint && _blink == null) {
       _blink = Timer.periodic(
         const Duration(milliseconds: 600),
@@ -90,6 +106,7 @@ class _DockState extends ConsumerState<Dock> with TickerProviderStateMixin {
     _blink?.cancel();
     _spin.dispose();
     _badge.dispose();
+    _pulse.dispose();
     super.dispose();
   }
 
@@ -109,161 +126,175 @@ class _DockState extends ConsumerState<Dock> with TickerProviderStateMixin {
     final rightWord = page == ListPage.upcoming ? 'TO-DO' : 'UPCOMING';
 
     return SizedBox(
-      width: 66,
-      height: 264,
-      child: Glass(
-        radius: BorderRadius.circular(33),
-        tint: t.panel,
-        tintOpacity: .55,
-        edgeOpacity: .8,
-        solid: t.panel,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Positioned(
-              left: 6,
-              top: 6,
-              child: _Side(
-                word: leftWord,
-                icon: page == ListPage.completed
-                    ? PhosphorIconsBold.listChecks
-                    : PhosphorIconsBold.check,
-                iconOpacity: .55,
-                label: page == ListPage.completed
-                    ? 'Show to-dos'
-                    : 'Show completed',
-                onTap: widget.onLeft,
-              ),
+      width: Geo.dockW,
+      height: Notch.dockH,
+      child: Column(
+        children: [
+          _Side(
+            word: leftWord,
+            label: page == ListPage.completed
+                ? 'Show to-dos'
+                : 'Show completed',
+            onTap: widget.onLeft,
+          ),
+          const SizedBox(height: Dock.gap),
+          // Only + and record share a container.
+          Container(
+            width: Geo.dockW,
+            height: Dock.pillH,
+            decoration: BoxDecoration(
+              color: t.panel,
+              borderRadius: BorderRadius.circular(Geo.dockW / 2),
             ),
-            Positioned(
-              left: 7,
-              top: 72,
-              child: Pressable(
-                onTap: widget.onAdd,
-                scale: .92,
-                semanticLabel: 'Add a to-do',
-                child: Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      center: const Alignment(-.3, -.4),
-                      radius: .75,
-                      colors: [t.addInner, t.addOuter],
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: t.card.withValues(alpha: .7),
-                        spreadRadius: 3,
-                      ),
-                      BoxShadow(
-                        color: t.addOuter.withValues(alpha: .6),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                  child: Center(
-                    child: CustomPaint(
-                      size: const Size.square(21),
-                      painter: _Plus(t.addPlus),
-                    ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                Pressable(
+                  onTap: widget.onAdd,
+                  springy: true,
+                  fx: null,
+                  semanticLabel: 'Add a to-do',
+                  child: _AddButton(t: t),
+                ),
+                Pressable(
+                  onTap: widget.onRecord,
+                  springy: true,
+                  fx: null,
+                  semanticLabel: widget.recording
+                      ? 'Stop recording'
+                      : 'Record a voice to-do',
+                  child: _RecordButton(
+                    t: t,
+                    spin: _spin,
+                    pulse: _pulse,
+                    recording: widget.recording,
+                    blink: _blinkOn,
                   ),
                 ),
-              ),
+              ],
             ),
-            Positioned(
-              left: 7,
-              top: 138,
-              child: Pressable(
-                onTap: widget.onRecord,
-                scale: .92,
-                haptic: null,
-                semanticLabel: widget.recording
-                    ? 'Stop recording'
-                    : 'Record a voice to-do',
-                child: AnimatedBuilder(
-                  animation: _spin,
-                  builder: (_, child) => Transform(
-                    alignment: Alignment.center,
-                    transform: Matrix4.identity()
-                      ..setEntry(3, 2, 1 / 300)
-                      ..rotateY(_spin.value * 2 * math.pi),
-                    child: child,
-                  ),
-                  child: Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        center: const Alignment(-.3, -.4),
-                        radius: .75,
-                        colors: [
-                          Color.lerp(t.accent, const Color(0xFFFFFFFF), .25)!,
-                          t.accent,
-                        ],
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: t.card.withValues(alpha: .7),
-                          spreadRadius: 3,
-                        ),
-                        if (!_blinkOn)
-                          BoxShadow(
-                            color: t.accent.withValues(alpha: .4),
-                            blurRadius: 18,
-                            offset: const Offset(0, 8),
-                          ),
-                      ],
-                    ),
-                    foregroundDecoration: _blinkOn
-                        ? BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: Color.lerp(
-                                t.accent,
-                                const Color(0xFF000000),
-                                .22,
-                              )!,
-                              width: 5,
-                            ),
-                          )
-                        : null,
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 6,
-              top: 204,
-              child: _Side(
-                word: rightWord,
-                icon: page == ListPage.upcoming
-                    ? PhosphorIconsBold.listChecks
-                    : PhosphorIconsBold.calendarDots,
-                iconOpacity: .45,
-                label: page == ListPage.upcoming
-                    ? 'Show to-dos'
-                    : 'Show upcoming${d.badge > 0 ? ', ${d.badge} new' : ''}',
-                onTap: widget.onRight,
-                badge: d.badge,
-                badgeAnim: _badge,
-              ),
-            ),
-          ],
+          ),
+          const SizedBox(height: Dock.gap),
+          _Side(
+            word: rightWord,
+            label: page == ListPage.upcoming
+                ? 'Show to-dos'
+                : 'Show upcoming${d.badge > 0 ? ', ${d.badge} new' : ''}',
+            onTap: widget.onRight,
+            badge: d.badge,
+            badgeAnim: _badge,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Two-tone + button: an outer ring, an inner disc and a thick plus.
+class _AddButton extends StatelessWidget {
+  const _AddButton({required this.t});
+  final Tokens t;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 52,
+      height: 52,
+      decoration: BoxDecoration(color: t.addOuter, shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(color: t.addInner, shape: BoxShape.circle),
+        alignment: Alignment.center,
+        child: CustomPaint(
+          size: const Size.square(20),
+          painter: _Plus(t.addPlus),
         ),
       ),
     );
   }
 }
 
+class _RecordButton extends StatelessWidget {
+  const _RecordButton({
+    required this.t,
+    required this.spin,
+    required this.pulse,
+    required this.recording,
+    required this.blink,
+  });
+  final Tokens t;
+  final Animation<double> spin;
+  final Animation<double> pulse;
+  final bool recording;
+  final bool blink;
+
+  @override
+  Widget build(BuildContext context) {
+    final dot = Container(
+      width: 54,
+      height: 54,
+      decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle),
+      foregroundDecoration: blink
+          ? BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: Color.lerp(t.accent, const Color(0xFF000000), .22)!,
+                width: 5,
+              ),
+            )
+          : null,
+      // A small rounded square while recording: tap again to stop.
+      child: Center(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutBack,
+          width: recording ? 16 : 0,
+          height: recording ? 16 : 0,
+          decoration: BoxDecoration(
+            color: t.btnText,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+      ),
+    );
+    return AnimatedBuilder(
+      animation: Listenable.merge([spin, pulse]),
+      child: dot,
+      builder: (_, child) {
+        final ring = recording ? pulse.value : 0.0;
+        return Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [
+            if (recording)
+              Container(
+                width: 54 + 14 * ring,
+                height: 54 + 14 * ring,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: t.accent.withValues(alpha: .35 * (1 - ring)),
+                ),
+              ),
+            Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, 1 / 300)
+                ..rotateY(spin.value * 2 * math.pi),
+              child: child,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// A plain circle in the panel colour with its word running all the way round.
 class _Side extends StatelessWidget {
   const _Side({
     required this.word,
-    required this.icon,
-    required this.iconOpacity,
     required this.label,
     required this.onTap,
     this.badge = 0,
@@ -271,8 +302,6 @@ class _Side extends StatelessWidget {
   });
 
   final String word;
-  final IconData icon;
-  final double iconOpacity;
   final String label;
   final VoidCallback onTap;
   final int badge;
@@ -283,58 +312,43 @@ class _Side extends StatelessWidget {
     final t = AppTheme.of(context);
     return Pressable(
       onTap: onTap,
-      scale: .94,
+      springy: true,
+      fx: null,
       semanticLabel: label,
       child: SizedBox.square(
-        dimension: 54,
+        dimension: Dock.side,
         child: Stack(
           clipBehavior: Clip.none,
           children: [
             Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [t.card, Color.lerp(t.card, t.panel, .08)!],
+              decoration: BoxDecoration(color: t.panel, shape: BoxShape.circle),
+            ),
+            // Cross-fade with a small turn when the word changes (TO-DO ↔ COMPLETED).
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 260),
+              transitionBuilder: (child, a) => FadeTransition(
+                opacity: a,
+                child: RotationTransition(
+                  turns: Tween(begin: -.08, end: 0.0).animate(a),
+                  child: child,
                 ),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x0D000000),
-                    blurRadius: 2,
-                    offset: Offset(0, 1),
-                  ),
-                  BoxShadow(
-                    color: Color(0x0F141428),
-                    blurRadius: 10,
-                    offset: Offset(0, 4),
-                  ),
-                ],
               ),
-            ),
-            CurvedLabel(
-              text: word,
-              color: t.text.withValues(alpha: .5),
-              size: 54,
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 24,
-              child: Icon(
-                icon,
-                size: 19,
-                color: t.text.withValues(alpha: iconOpacity),
+              child: ExcludeSemantics(
+                key: ValueKey(word),
+                child: CustomPaint(
+                  size: const Size.square(Dock.side),
+                  painter: _RingText(word, t.circleLabel),
+                ),
               ),
             ),
             if (badgeAnim != null && badge > 0)
               Positioned(
-                left: 36,
-                top: 34,
+                right: -2,
+                bottom: -2,
                 child: ScaleTransition(
                   scale: CurvedAnimation(
                     parent: badgeAnim!,
-                    curve: const ElasticOutCurve(.6),
+                    curve: const ElasticOutCurve(.5),
                   ),
                   child: Container(
                     width: 22,
@@ -343,7 +357,7 @@ class _Side extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: Tokens.blue,
                       shape: BoxShape.circle,
-                      border: Border.all(color: t.card, width: 2),
+                      border: Border.all(color: t.bg, width: 2),
                     ),
                     child: Text(
                       badge > 9 ? '9+' : '$badge',
@@ -363,6 +377,58 @@ class _Side extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "WORD • WORD •" spaced evenly round the full circle, the first word
+/// centred at the top and reading clockwise.
+class _RingText extends CustomPainter {
+  _RingText(this.word, this.color);
+  final String word;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.width / 2 - 10.5;
+    final style = TextStyle(
+      fontFamily: Fonts.rounded,
+      fontWeight: FontWeight.w900,
+      fontSize: 8.6,
+      color: color,
+      height: 1,
+    );
+    final chars = '$word • $word • '.characters.toList();
+    final glyphs = [
+      for (final ch in chars)
+        TextPainter(
+          text: TextSpan(text: ch, style: style),
+          textDirection: TextDirection.ltr,
+        )..layout(),
+    ];
+    final total = glyphs.fold<double>(0, (a, g) => a + g.width);
+    final extra = (2 * math.pi * r - total) / glyphs.length;
+    // Centre the first word at the top.
+    final firstWord =
+        glyphs.take(word.length).fold<double>(0, (a, g) => a + g.width) +
+        extra * (word.length - 1);
+    var s = -firstWord / 2;
+    for (final g in glyphs) {
+      final mid = s + g.width / 2;
+      final a = -math.pi / 2 + mid / r;
+      final p = c + Offset(math.cos(a), math.sin(a)) * r;
+      final base = g.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+      canvas
+        ..save()
+        ..translate(p.dx, p.dy)
+        ..rotate(a + math.pi / 2);
+      g.paint(canvas, Offset(-g.width / 2, -base / 2));
+      canvas.restore();
+      s += g.width + extra;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RingText old) => old.word != word || old.color != color;
 }
 
 class _Plus extends CustomPainter {

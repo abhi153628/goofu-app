@@ -2,9 +2,9 @@ import 'package:flutter/widgets.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../config/app_config.dart';
-import '../../core/haptics.dart';
 import '../theme/tokens.dart';
 import '../widgets/pressable.dart';
+import '../../services/fx.dart';
 
 /// Bottom panel with the 12 theme swatches (web `#swPanel`).
 class AppearancePanel extends StatelessWidget {
@@ -131,23 +131,29 @@ class _Swatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (inner, outer) = themes[index].swatch;
+    final t = AppTheme.of(context);
     return Semantics(
       button: true,
       selected: selected,
       label: 'Theme ${index + 1}${themes[index].tokens.dark ? ', dark' : ''}',
       child: GestureDetector(
         onTap: () {
-          Haptics.play(Hap.select);
+          Fx.play(Sfx.theme);
           onTap();
         },
         child: Container(
           width: 52,
           height: 52,
-          decoration: BoxDecoration(color: outer, shape: BoxShape.circle),
+          decoration: BoxDecoration(
+            // On dark panels the outer ring melts halfway into the panel.
+            color: t.dark ? Color.lerp(outer, t.swPanel, .5) : outer,
+            shape: BoxShape.circle,
+          ),
           alignment: Alignment.center,
+          // Selected: the inner colour fills the whole swatch, with a little pop.
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 100),
-            curve: Curves.easeOut,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutBack,
             width: selected ? 52 : 40,
             height: selected ? 52 : 40,
             decoration: BoxDecoration(color: inner, shape: BoxShape.circle),

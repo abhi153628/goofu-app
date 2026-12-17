@@ -120,7 +120,9 @@ class Settings {
     this.morningMinutes = 9 * 60,
     this.nightMinutes = 21 * 60,
     this.speechLocale = 'en_US',
-    this.theme = 0,
+    this.theme = 5,
+    this.mascotOnDock = false,
+    this.mascotLeft,
   });
 
   final AddPosition addNew;
@@ -134,6 +136,10 @@ class Settings {
   final String speechLocale;
   final int theme;
 
+  /// Where the mascot sits: on top of the dock, or on the panel's top edge at [mascotLeft].
+  final bool mascotOnDock;
+  final double? mascotLeft;
+
   Settings copyWith({
     AddPosition? addNew,
     bool? pop,
@@ -143,6 +149,8 @@ class Settings {
     int? nightMinutes,
     String? speechLocale,
     int? theme,
+    bool? mascotOnDock,
+    double? mascotLeft,
   }) {
     return Settings(
       addNew: addNew ?? this.addNew,
@@ -153,6 +161,8 @@ class Settings {
       nightMinutes: nightMinutes ?? this.nightMinutes,
       speechLocale: speechLocale ?? this.speechLocale,
       theme: theme ?? this.theme,
+      mascotOnDock: mascotOnDock ?? this.mascotOnDock,
+      mascotLeft: mascotLeft ?? this.mascotLeft,
     );
   }
 
@@ -165,6 +175,8 @@ class Settings {
     'nightMinutes': nightMinutes,
     'speechLocale': speechLocale,
     'theme': theme,
+    'mascotOnDock': mascotOnDock,
+    'mascotLeft': mascotLeft,
   };
 
   static Settings fromJson(Map<String, Object?> j) => Settings(
@@ -175,7 +187,9 @@ class Settings {
     morningMinutes: (j['morningMinutes'] as num?)?.toInt() ?? 9 * 60,
     nightMinutes: (j['nightMinutes'] as num?)?.toInt() ?? 21 * 60,
     speechLocale: j['speechLocale'] as String? ?? 'en_US',
-    theme: (j['theme'] as num?)?.toInt() ?? 0,
+    theme: (j['theme'] as num?)?.toInt() ?? 5,
+    mascotOnDock: j['mascotOnDock'] as bool? ?? false,
+    mascotLeft: (j['mascotLeft'] as num?)?.toDouble(),
   );
 }
 

@@ -16,6 +16,9 @@ class HugController {
   final _clients = <HugClient>{};
   final panelKey = GlobalKey();
   double panelHeight = 636;
+
+  /// Current notch depth (0 while the dock is away).
+  double depth = Notch.d;
   bool _queued = false;
 
   void add(HugClient c) {
@@ -56,6 +59,7 @@ class HugController {
           panelH: h,
           top: top,
           height: box.size.height,
+          depth: depth,
         ),
       );
     }

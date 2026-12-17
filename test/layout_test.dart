@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:goofu/core/haptics.dart';
 import 'package:goofu/data/models.dart';
 import 'package:goofu/data/store.dart';
-import 'package:goofu/services/sound.dart';
+import 'package:goofu/services/fx.dart';
 import 'package:goofu/state/app_controller.dart';
 import 'package:goofu/ui/app.dart';
 import 'package:goofu/ui/home/home_screen.dart';
@@ -24,7 +24,7 @@ Future<ProviderContainer> pumpAt(
   double bottom = 34,
 }) async {
   Haptics.enabled = false;
-  Sound.available = false;
+  Fx.available = false;
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
   tester.view.padding = FakeViewPadding(top: top * 3, bottom: bottom * 3);
@@ -116,7 +116,7 @@ void main() {
     );
   }
 
-  testWidgets('first launch shows the welcome screen, then the tip', (
+  testWidgets('first launch shows the onboarding, then the tip', (
     tester,
   ) async {
     final c = await pumpAt(tester, const Size(402, 874), store: MemoryStore());
@@ -124,7 +124,7 @@ void main() {
     expect(c.read(appProvider).todo, isNotEmpty);
 
     await tester.tap(find.text('Get Started'));
-    await settle(tester, 2500);
+    await settle(tester, 3000);
     expect(c.read(appProvider).flags.seenWelcome, isTrue);
     expect(find.text('Get Started'), findsNothing);
     expect(find.text('Four simple states'), findsOneWidget);

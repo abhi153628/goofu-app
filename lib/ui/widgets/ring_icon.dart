@@ -47,7 +47,7 @@ class _RingPainter extends CustomPainter {
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.3;
+      ..strokeWidth = 3;
     final fill = Paint()..color = color;
     switch (state) {
       case 3:
@@ -61,24 +61,28 @@ class _RingPainter extends CustomPainter {
           Paint()
             ..color = check
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.3
+            ..strokeWidth = 2.6
             ..strokeCap = StrokeCap.round
             ..strokeJoin = StrokeJoin.round,
         );
       case 2:
-        canvas.drawCircle(c, 9.1, stroke);
+        canvas.drawCircle(c, 9.0, stroke);
         canvas.drawArc(
-          Rect.fromCircle(center: c, radius: 9.1),
+          Rect.fromCircle(center: c, radius: 9.0),
           math.pi,
           math.pi,
           true,
           fill,
         );
       case 1:
-        canvas.drawCircle(c, 9.1, stroke);
-        canvas.drawLine(const Offset(2, 10.5), const Offset(19, 10.5), stroke);
+        canvas.drawCircle(c, 9.0, stroke);
+        canvas.drawLine(
+          const Offset(1.5, 10.5),
+          const Offset(19.5, 10.5),
+          stroke,
+        );
       default:
-        canvas.drawCircle(c, 9.1, stroke);
+        canvas.drawCircle(c, 9.0, stroke);
     }
   }
 

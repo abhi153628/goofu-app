@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-import '../../core/haptics.dart';
 import '../../core/motion.dart';
 import '../theme/tokens.dart';
 import '../widgets/pressable.dart';
+import '../../services/fx.dart';
 
 const sheetText = Color(0xFF2A2A2A);
 
@@ -111,7 +111,7 @@ class _SpringSheetState extends State<SpringSheet>
     final projected =
         _c.value + project(-d.velocity.pixelsPerSecond.dy) / widget.travel;
     if (projected < .6) {
-      Haptics.play(Hap.tap);
+      Fx.play(Sfx.sheetClose);
       widget.onDismiss();
       springTo(_c, 0, Springs.move, velocity: v);
     } else {
@@ -249,7 +249,7 @@ class RowValue extends StatelessWidget {
             final box = context.findRenderObject() as RenderBox;
             onTap(box.localToGlobal(Offset.zero) & box.size);
           },
-          haptic: Hap.tap,
+          fx: Sfx.tap,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Text(
@@ -296,7 +296,7 @@ class _SwitchPillState extends State<SwitchPill> {
       child: GestureDetector(
         onTapDown: (_) {
           setState(() => _down = true);
-          Haptics.play(Hap.toggle);
+          Fx.play(on ? Sfx.toggleOff : Sfx.toggleOn);
         },
         onTapCancel: () => setState(() => _down = false),
         onTapUp: (_) => setState(() => _down = false),
@@ -424,6 +424,44 @@ class BigButton extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shows or hides a row that depends on a switch above it: the height
+/// collapses and the row fades, on the same 300 ms curve as the sheet.
+class Reveal extends StatelessWidget {
+  const Reveal({super.key, required this.visible, required this.child});
+  final bool visible;
+  final Widget child;
+
+  static const duration = Duration(milliseconds: 300);
+  static const curve = Curves.easeInOutCubic;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: visible ? 1 : 0),
+      duration: reduceMotionOf(context) ? reducedFade : duration,
+      curve: curve,
+      child: child,
+      builder: (context, v, child) => IgnorePointer(
+        ignoring: !visible,
+        child: ExcludeSemantics(
+          excluding: !visible,
+          child: ClipRect(
+            child: Align(
+              alignment: Alignment.topCenter,
+              heightFactor: v,
+              // Fades out early when closing and in late when opening.
+              child: Opacity(
+                opacity: ((v - .35) / .65).clamp(0.0, 1.0),
+                child: child,
+              ),
+            ),
+          ),
         ),
       ),
     );

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'data/store.dart';
+import 'services/fx.dart';
 import 'services/notifications.dart';
 import 'state/app_controller.dart';
 import 'ui/app.dart';
@@ -24,6 +25,8 @@ Future<void> main() async {
 
   final store = await HiveStore.open();
   await Nudges.init();
+  // Decode all 26 sounds in the background; the first frame never waits.
+  Fx.init();
 
   runApp(
     ProviderScope(

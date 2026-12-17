@@ -4,8 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/notch.dart';
 
-/// Home layout in logical points. The web canvas is 402 × 874; the same
-/// numbers are used here and only the panel height follows the screen.
+/// Home layout in logical points (reference canvas 402 × 874).
 @immutable
 class Geo {
   const Geo({
@@ -37,21 +36,24 @@ class Geo {
   double get panelWidth => width - 42;
   double get panelRight => panelLeft + panelWidth;
 
-  /// Panel height at rest (636 on the reference screen).
-  double get panelHeight =>
-      math.max(360, height - math.max(safeBottom, 16) - 76 - panelTop);
+  /// Space under the panel: just clear of the home indicator, no gap.
+  double get bottomMargin => math.max(safeBottom, 10) + 4;
+
+  /// Panel height at rest: it reaches down to [bottomMargin].
+  double get panelHeight => math.max(420, height - bottomMargin - panelTop);
   double get panelBottom => panelTop + panelHeight;
 
-  /// The dock sits centred in the notch of the resting panel.
-  double get dockLeft => panelRight - 70;
-  double get dockTop => panelTop + Notch.centerOf(panelHeight) - 132;
+  /// The dock sits in the bottom-right cut-out.
+  static const dockW = 66.0;
+  double get dockLeft => panelRight - Notch.d + (Notch.d - dockW) / 2 - 1;
+  double dockTopFor(double panelH) => panelTop + panelH - Notch.dockH;
 
-  /// Bottom voice bar and toast positions (web: 650 and 684).
-  double get voiceTop => panelBottom - 114;
-  double get toastTop => panelBottom - 80;
+  /// Left part of the panel (beside the dock): toasts and the voice bar live here.
+  double get leftCenter => (panelLeft + dockLeft) / 2;
 
-  /// Panel shrink while recording and while picking a theme.
-  static const voiceShrink = 120.0;
-  static const appearanceShrink = 146.0;
+  /// The panel shrinks this much while picking a theme (the swatch panel
+  /// takes 234 pt plus a gap, and the bottom margin tightens to 14).
+  double get appearanceShrink => swatchPanelHeight + 18 - (bottomMargin - 14);
+
   static const swatchPanelHeight = 234.0;
 }

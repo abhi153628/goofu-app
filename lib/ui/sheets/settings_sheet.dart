@@ -5,14 +5,15 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/app_config.dart';
 import '../../core/dates.dart';
-import '../../core/haptics.dart';
 import '../../core/motion.dart';
 import '../../data/models.dart';
 import '../../services/notifications.dart';
 import '../../state/app_controller.dart';
 import '../theme/tokens.dart';
 import '../widgets/pressable.dart';
+import '../widgets/glass.dart';
 import 'sheet_kit.dart';
+import '../../services/fx.dart';
 
 enum SettingsPage { main, todo, nudges, lang, about, erase }
 
@@ -49,7 +50,10 @@ class SettingsActions {
     required this.pickTime,
     required this.toast,
     required this.eraseAll,
+    required this.replayIntro,
   });
+
+  final VoidCallback replayIntro;
 
   final VoidCallback close;
   final VoidCallback openAccomplishments;
@@ -111,10 +115,12 @@ class _SettingsContentState extends ConsumerState<SettingsContent>
 
   void _back() => _go(_parent[_page] ?? SettingsPage.main, back: true);
 
-  double _height(SettingsPage p) => switch (p) {
-    SettingsPage.main => paywallEnabled ? 530 : 389,
+  double _height(SettingsPage p, Settings s) => switch (p) {
+    SettingsPage.main => paywallEnabled ? 572 : 431,
     SettingsPage.todo => 275,
-    SettingsPage.nudges => 355,
+    // Each "Time" row only exists while its nudge is on.
+    SettingsPage.nudges =>
+      271 + 42.0 * ((s.morning ? 1 : 0) + (s.night ? 1 : 0)),
     SettingsPage.lang => 295,
     SettingsPage.about => paywallEnabled ? 439 : 355,
     SettingsPage.erase => 353,
@@ -122,13 +128,20 @@ class _SettingsContentState extends ConsumerState<SettingsContent>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeInOut,
-      height: _height(_page),
+    final s = ref.watch(appProvider.select((d) => d.settings));
+    final solid = solidGlassOf(context);
+    final sheet = AnimatedContainer(
+      key: const ValueKey('settings-sheet'),
+      duration: reduceMotionOf(context) ? reducedFade : Reveal.duration,
+      curve: Reveal.curve,
+      height: _height(_page, s),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFFFFF),
+        // Glass: white 84 % over a 30 pt blur (solid when contrast is raised).
+        color: solid ? const Color(0xFFFFFFFF) : const Color(0xD6FFFFFF),
         borderRadius: BorderRadius.circular(38),
+        border: Border.all(
+          color: solid ? const Color(0x33000000) : const Color(0x99FFFFFF),
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: AnimatedBuilder(
@@ -162,6 +175,11 @@ class _SettingsContentState extends ConsumerState<SettingsContent>
           );
         },
       ),
+    );
+    if (solid) return sheet;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(38),
+      child: BackdropFilter.grouped(filter: glassFilter(30), child: sheet),
     );
   }
 
@@ -245,16 +263,22 @@ class _SettingsContentState extends ConsumerState<SettingsContent>
               chevron: true,
               onTap: () => _go(SettingsPage.lang),
             ),
+            SheetRow(
+              icon: PhosphorIconsFill.playCircle,
+              label: 'Replay Intro',
+              chevron: true,
+              onTap: a.replayIntro,
+            ),
           ],
           extra: [
             if (paywallEnabled) ...[
-              Positioned(left: 20, right: 20, top: 379, child: _Allowance()),
+              Positioned(left: 20, right: 20, top: 421, child: _Allowance()),
               Positioned(
                 left: 20,
                 right: 20,
-                top: 462,
+                top: 504,
                 child: _DealButton(
-                  text: widget.dealText ?? 'Goofy Good Deal',
+                  text: widget.dealText ?? '$appName Deal',
                   onTap: a.openOffer,
                 ),
               ),
@@ -294,14 +318,22 @@ class _SettingsContentState extends ConsumerState<SettingsContent>
           foot: _foot(),
         );
       case SettingsPage.nudges:
+        // The switch moves at once; the system asks for permission after.
+        // If it is denied, the switch slides back off and we say why.
         Future<void> toggle(bool morning, bool v) async {
-          if (v) {
-            final ok = await Nudges.requestPermission();
-            if (!ok) a.toast('Allow notifications in Settings');
-          }
           ctl.updateSettings(
             (x) => morning ? x.copyWith(morning: v) : x.copyWith(night: v),
           );
+          if (!v) return;
+          final ok = await Nudges.requestPermission();
+          if (!ok) {
+            ctl.updateSettings(
+              (x) => morning
+                  ? x.copyWith(morning: false)
+                  : x.copyWith(night: false),
+            );
+            a.toast('Turn on notifications for $appName in Settings');
+          }
         }
 
         return _frame(
@@ -316,16 +348,20 @@ class _SettingsContentState extends ConsumerState<SettingsContent>
                 onChanged: (v) => toggle(true, v),
               ),
             ),
-            SheetRow(
-              icon: null,
-              label: 'Time',
-              trailing: RowValue(
-                text: timeLabel(s.morningMinutes),
-                onTap: (_) => a.pickTime(
-                  'Morning Nudge Time',
-                  s.morningMinutes,
-                  (m) =>
-                      ctl.updateSettings((x) => x.copyWith(morningMinutes: m)),
+            Reveal(
+              visible: s.morning,
+              child: SheetRow(
+                icon: null,
+                label: 'Time',
+                trailing: RowValue(
+                  text: timeLabel(s.morningMinutes),
+                  onTap: (_) => a.pickTime(
+                    'Morning Nudge Time',
+                    s.morningMinutes,
+                    (m) => ctl.updateSettings(
+                      (x) => x.copyWith(morningMinutes: m),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -338,15 +374,19 @@ class _SettingsContentState extends ConsumerState<SettingsContent>
                 onChanged: (v) => toggle(false, v),
               ),
             ),
-            SheetRow(
-              icon: null,
-              label: 'Time',
-              trailing: RowValue(
-                text: timeLabel(s.nightMinutes),
-                onTap: (_) => a.pickTime(
-                  'Night Nudge Time',
-                  s.nightMinutes,
-                  (m) => ctl.updateSettings((x) => x.copyWith(nightMinutes: m)),
+            Reveal(
+              visible: s.night,
+              child: SheetRow(
+                icon: null,
+                label: 'Time',
+                trailing: RowValue(
+                  text: timeLabel(s.nightMinutes),
+                  onTap: (_) => a.pickTime(
+                    'Night Nudge Time',
+                    s.nightMinutes,
+                    (m) =>
+                        ctl.updateSettings((x) => x.copyWith(nightMinutes: m)),
+                  ),
                 ),
               ),
             ),
@@ -505,7 +545,7 @@ class _SettingsContentState extends ConsumerState<SettingsContent>
                   color: const Color(0xFFED1D2B),
                   icon: PhosphorIconsFill.trash,
                   onTap: () async {
-                    Haptics.play(Hap.heavy);
+                    Fx.play(Sfx.delete);
                     await a.eraseAll();
                   },
                 ),

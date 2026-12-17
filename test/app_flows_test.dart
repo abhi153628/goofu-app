@@ -168,15 +168,15 @@ void main() {
     await settle(tester, 800);
     await tester.tap(find.text('Appearance'));
     await settle(tester, 800);
-    await tester.tap(find.bySemanticsLabel('Theme 6, dark'));
+    await tester.tap(find.bySemanticsLabel('Theme 4'));
     await settle(tester, 500);
     await tester.tap(find.text('Done'));
     await settle(tester, 800);
 
-    expect(c.read(appProvider).settings.theme, 5);
+    expect(c.read(appProvider).settings.theme, 3);
     final ctx = tester.element(find.text('Wednesday'));
-    expect(AppTheme.of(ctx).dark, isTrue);
-    expect(AppTheme.of(ctx).bg, themes[5].tokens.bg);
+    expect(AppTheme.of(ctx).dark, isFalse);
+    expect(AppTheme.of(ctx).bg, themes[3].tokens.bg);
   });
 
   testWidgets('flip to Upcoming and Completed', (tester) async {
@@ -190,5 +190,63 @@ void main() {
     await settle(tester, 800);
     expect(c.read(appProvider).page, ListPage.completed);
     expect(find.text('Wow, so productive!'), findsOneWidget);
+  });
+
+  testWidgets('first launch uses the black and yellow theme', (tester) async {
+    final c = await pumpApp(tester);
+    expect(c.read(appProvider).settings.theme, 5);
+    final ctx = tester.element(find.text('Wednesday'));
+    expect(AppTheme.of(ctx).bg, const Color(0xFF000000));
+    expect(AppTheme.of(ctx).accent, const Color(0xFFFFF700));
+  });
+
+  testWidgets('a nudge time row collapses when its switch is off', (
+    tester,
+  ) async {
+    final c = await pumpApp(tester);
+    await tester.tap(find.bySemanticsLabel('Settings'));
+    await settle(tester, 800);
+    await tester.tap(find.text('Nudges'));
+    await settle(tester, 800);
+    expect(find.text('9:00 AM').hitTestable(), findsOneWidget);
+    final before = tester
+        .getSize(find.byKey(const ValueKey('settings-sheet')))
+        .height;
+
+    c
+        .read(appProvider.notifier)
+        .updateSettings((s) => s.copyWith(morning: false));
+    await settle(tester, 600);
+    expect(find.text('9:00 AM').hitTestable(), findsNothing);
+    expect(find.text('9:00 PM').hitTestable(), findsOneWidget);
+
+    c
+        .read(appProvider.notifier)
+        .updateSettings((s) => s.copyWith(night: false));
+    await settle(tester, 600);
+    expect(find.text('9:00 PM').hitTestable(), findsNothing);
+    final after = tester
+        .getSize(find.byKey(const ValueKey('settings-sheet')))
+        .height;
+    expect(before - after, closeTo(84, 1));
+  });
+
+  testWidgets('drag the mascot from the dock back to the panel edge', (
+    tester,
+  ) async {
+    final store = seenStore();
+    store.write('settings', const Settings(mascotOnDock: true).toJson());
+    final c = await pumpApp(tester, store: store);
+    final m = find.bySemanticsLabel('Fukdo mascot');
+    expect(m, findsOneWidget);
+    final g = await tester.startGesture(tester.getCenter(m));
+    for (var i = 0; i < 20; i++) {
+      await g.moveBy(const Offset(-6, -8));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await g.up();
+    await settle(tester, 1500);
+    expect(c.read(appProvider).settings.mascotOnDock, isFalse);
+    expect(c.read(appProvider).settings.mascotLeft, isNotNull);
   });
 }

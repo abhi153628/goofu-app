@@ -215,7 +215,7 @@ class AppController extends Notifier<AppData> {
       upcoming: [
         Task(
           id: _id(),
-          title: 'Tap the red button and say “call mom tomorrow”',
+          title: 'Tap the record button and say “call mom tomorrow”',
           cat: 'Family',
           due: tomorrow,
           bell: true,

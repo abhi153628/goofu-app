@@ -12,7 +12,7 @@ concurrency:
 
 env:
   # Must match the Bundle ID registered at developer.apple.com and in App Store Connect.
-  BUNDLE_ID: io.github.abhi153628.todo
+  BUNDLE_ID: com.appsbysheks.fukdo
   FLUTTER_VERSION: 3.41.6
 
 jobs:

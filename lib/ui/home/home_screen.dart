@@ -10,13 +10,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/app_config.dart';
 import '../../core/dates.dart';
-import '../../core/haptics.dart';
 import '../../core/motion.dart';
+import '../../core/notch.dart';
 import '../../core/task_parser.dart';
 import '../../data/models.dart';
 import '../../services/notifications.dart';
 import '../../services/purchase_service.dart';
-import '../../services/sound.dart';
+import '../../services/fx.dart';
 import '../../services/speech.dart';
 import '../../state/app_controller.dart';
 import '../sheets/accomplishments.dart';
@@ -26,7 +26,8 @@ import '../sheets/popups.dart';
 import '../sheets/settings_sheet.dart';
 import '../sheets/sheet_kit.dart';
 import '../theme/tokens.dart';
-import '../welcome/welcome_screen.dart';
+import '../mascot/mascot.dart';
+import '../onboarding/onboarding.dart';
 import 'dock.dart';
 import 'geometry.dart';
 import 'header.dart';
@@ -70,12 +71,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ..addListener(_syncPanel);
   late final _appearC = AnimationController.unbounded(vsync: this)
     ..addListener(_syncPanel);
-  late final AnimationController _welcomeOut;
   late final _appIn = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 200),
-    value: 1,
+    duration: const Duration(milliseconds: 450),
+    value: ref.read(appProvider).flags.seenWelcome ? 1 : 0,
   );
+
+  // The mascot: absolute position in the app, scale, tilt and visibility.
+  final _mascot = GlobalKey<MascotState>();
+  final _mascotHost = GlobalKey();
+  final _contentRight = ValueNotifier<double>(200);
+  late final _mx = AnimationController.unbounded(vsync: this);
+  late final _my = AnimationController.unbounded(vsync: this);
+  late final _ms = AnimationController.unbounded(vsync: this, value: 1);
+  late final _mr = AnimationController.unbounded(vsync: this);
+  late final _mo = AnimationController.unbounded(vsync: this, value: 1);
+  Offset? _mTarget;
+  Offset? _mKey;
+  bool _mPlaced = false;
+  bool _mFlying = false; // dragged or landing: drawn above everything
+  bool _pointerOnMascot = false;
+  _MascotDrag? _mDrag;
+  bool _onboardingLanding = false;
+
+  BuildContext? _editCtx;
+  double _lastKb = 0;
+
+  /// 0 = dock shown, 1 = slid away (typing). The notch closes with it.
+  late final AnimationController _dockAway = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 320),
+  )..addListener(() => _depth.value = Notch.d * (1 - _dockAway.value));
+  final _depth = ValueNotifier<double>(Notch.d);
+  bool _awayShown = false;
+  double _appearShrink = 0;
 
   _Input _input = _Input.none;
   String? _editId;
@@ -112,10 +141,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _welcomeOut = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 230),
-    );
+    _contentRight.addListener(() {
+      if (mounted) setState(() {});
+    });
     _voice.onAutoStop = () {
       if (_recording) _stopRecording();
     };
@@ -132,8 +160,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _voice.cancel();
     _voiceC.dispose();
     _appearC.dispose();
-    _welcomeOut.dispose();
     _appIn.dispose();
+    for (final c in [_mx, _my, _ms, _mr, _mo]) {
+      c.dispose();
+    }
+    _contentRight.dispose();
+    _dockAway.dispose();
+    _depth.dispose();
     _scroll.dispose();
     _text.dispose();
     _focus.dispose();
@@ -147,6 +180,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
+    _mascot.currentState?.paused = s != AppLifecycleState.resumed;
     if (s == AppLifecycleState.resumed) {
       ref.read(appProvider.notifier).rollover();
     } else if (s == AppLifecycleState.paused && _recording) {
@@ -163,9 +197,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   void _syncPanel() {
     final h = math.min(
-      _panelBase -
-          Geo.voiceShrink * _voiceC.value.clamp(0.0, 1.0) -
-          Geo.appearanceShrink * _appearC.value.clamp(0.0, 1.0),
+      _panelBase - _appearShrink * _appearC.value.clamp(0.0, 1.0),
       _panelLimit,
     );
     _panelH.value = math.max(160, h);
@@ -205,9 +237,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   // ---------------------------------------------------------------- feedback
 
-  void _success() {
-    Haptics.play(Hap.success);
-    if (ref.read(appProvider).settings.pop) Sound.pop();
+  MascotState? get _m => _mascot.currentState;
+  bool get _away => _input != _Input.none;
+
+  /// Completing: "all done" when it was the last open to-do.
+  void _completeFx(String id) {
+    final open = ref
+        .read(appProvider)
+        .todo
+        .where((x) => !x.isDone && x.id != id);
+    Fx.play(open.isEmpty ? Sfx.allDone : Sfx.complete);
+    _m?.hop();
   }
 
   void _say(String text, {String? underline, VoidCallback? onTap}) =>
@@ -226,6 +266,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
     _ctl.setFilter('All');
     _text.clear();
+    Fx.play(Sfx.openInput);
+    _m?.look(0, 1);
     setState(() => _input = _Input.add);
     final top = ref.read(appProvider).settings.addNew == AddPosition.top;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -243,11 +285,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (_input != _Input.add) return;
     final text = _text.text;
     _focus.unfocus();
+    _m?.look(0, 0);
     setState(() => _input = _Input.none);
     if (!save || text.trim().isEmpty) return;
     final r = _ctl.addTyped(text);
     if (r == null) return;
-    _success();
+    Fx.play(Sfx.taskAdded);
+    _m?.hop();
     if (r.toUpcoming) {
       _say(
         'Task added to Upcoming for ${dueLabel(r.task.due!, DateTime.now())}',
@@ -275,6 +319,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return;
     }
     _text.text = t.title;
+    _editCtx = cardContext;
+    _m?.look(0, 1);
     setState(() {
       _input = _Input.edit;
       _editId = t.id;
@@ -282,12 +328,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       _editSt = t.st;
       _editCat = t.cat;
     });
-    Scrollable.ensureVisible(
-      cardContext,
-      alignment: .02,
-      duration: const Duration(milliseconds: 430),
-      curve: Curves.easeOutCubic,
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => _keepEditVisible());
+  }
+
+  /// Scrolls only as much as needed to keep the edited row in view above
+  /// the keyboard and edit bar. Never jumps the row to the top.
+  void _keepEditVisible() {
+    final c = _editCtx;
+    if (c == null || !c.mounted || _input != _Input.edit) return;
+    for (final policy in [
+      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    ]) {
+      Scrollable.ensureVisible(
+        c,
+        alignmentPolicy: policy,
+        duration: const Duration(milliseconds: 430),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   void _closeEdit({required bool save}) {
@@ -295,6 +354,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (_input != _Input.edit || id == null) return;
     _focus.unfocus();
     final task = ref.read(appProvider).find(id);
+    _editCtx = null;
+    _m?.look(0, 0);
     setState(() {
       _input = _Input.none;
       _editId = null;
@@ -304,13 +365,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (save) _ctl.editTask(id, title: _text.text, cat: _editCat);
     if (_editKind == CardKind.todo && _editSt != task.st) {
       if (_editSt == St.done) {
-        _success();
+        _completeFx(id);
         _ctl.complete(id);
         _maybeNudge();
       } else {
         _ctl.setTaskState(id, _editSt);
       }
     } else if (_editKind == CardKind.done && _editSt != St.done) {
+      Fx.play(Sfx.uncheck);
       _ctl.uncomplete(id);
     }
   }
@@ -323,7 +385,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   void _onEditState(int s) {
-    Haptics.play(s == St.done ? Hap.success : Hap.select);
+    Fx.play(s == St.done ? Sfx.complete : Sfx.tick);
     setState(() {
       _editSt = s;
       _stateTip = St.names[s];
@@ -336,16 +398,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void _onRing(Task t, CardKind kind) {
     if (_input != _Input.none) return;
     if (kind == CardKind.done) {
-      Haptics.play(Hap.select);
+      Fx.play(Sfx.uncheck);
       _ctl.uncomplete(t.id);
       return;
     }
     if (t.isDone) {
-      Haptics.play(Hap.select);
+      Fx.play(Sfx.uncheck);
       _ctl.reopen(t.id);
       return;
     }
-    _success();
+    _completeFx(t.id);
     _ctl.complete(t.id);
     _maybeNudge();
   }
@@ -353,10 +415,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void _onSwipe(Task t, bool forward) {
     final next = forward ? math.min(St.done, t.st + 1) : St.todo;
     if (next == St.done) {
-      _success();
+      _completeFx(t.id);
       _maybeNudge();
     } else {
-      Haptics.play(Hap.select);
+      Fx.play(forward ? Sfx.toggleOn : Sfx.uncheck);
     }
     _ctl.swipe(t.id, forward: forward);
   }
@@ -377,7 +439,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   Future<void> _nudgeContinue() async {
-    Haptics.play(Hap.success);
+    Fx.play(Sfx.toggleOn);
     setState(() => _nudge = false);
     final ok = await Nudges.requestPermission();
     _ctl.updateSettings(
@@ -411,7 +473,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Future<void> _toggleRecord() async {
     if (_input != _Input.none || _thinking) return;
     if (_recording) return _stopRecording();
-    Haptics.play(Hap.toggle);
+    Fx.play(Sfx.recStart);
+    _toast.hide();
+    _m?.mood(Mood.wide);
     if (_tip) _closeTip();
     if (ref.read(appProvider).page != ListPage.todo) {
       _ctl.setPage(ListPage.todo);
@@ -424,7 +488,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (r != VoiceStart.listening) {
       setState(() => _recording = false);
       _animVoice(0);
-      Haptics.play(Hap.warn);
+      _m?.mood(Mood.open);
+      Fx.play(Sfx.error);
       if (r == VoiceStart.denied) {
         _say(
           'Allow microphone & speech in Settings',
@@ -447,7 +512,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Future<void> _stopRecording() async {
     if (!_recording) return;
-    Haptics.play(Hap.toggle);
+    Fx.play(Sfx.recStop);
+    _m?.mood(Mood.open);
     setState(() {
       _recording = false;
       _thinking = true;
@@ -456,18 +522,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final started = DateTime.now();
     final text = await _voice.stop();
     _voice.reset();
+    Fx.restoreSession();
     final wait = 700 - DateTime.now().difference(started).inMilliseconds;
     if (wait > 0) await Future<void>.delayed(Duration(milliseconds: wait));
     if (!mounted) return;
     setState(() => _thinking = false);
     if (text.trim().isEmpty) {
-      Haptics.play(Hap.warn);
+      Fx.play(Sfx.error);
       _say('No Speech Detected');
       return;
     }
     final items = parseVoice(text, DateTime.now());
     if (items.isEmpty) {
-      Haptics.play(Hap.warn);
+      Fx.play(Sfx.error);
       _say('No To-Dos or Instructions Detected');
       return;
     }
@@ -476,10 +543,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       onSettled: () {
         if (!mounted) return;
         _say('${items.length} task${items.length > 1 ? 's' : ''} created');
-        _success();
+        Fx.play(Sfx.voiceFound);
+        _m?.hop();
       },
       onMovedToUpcoming: () {
-        if (mounted) _success();
+        if (mounted) Fx.play(Sfx.dragDrop);
       },
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -498,20 +566,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void _openSettings() {
     if (_busy) return;
     _hideUndo();
+    Fx.play(Sfx.sheetOpen);
     setState(() {
       _settings = true;
       _settingsKey++;
     });
   }
 
-  void _closeSettings() => setState(() => _settings = false);
+  void _closeSettings() {
+    if (_settings) Fx.play(Sfx.sheetClose);
+    setState(() => _settings = false);
+  }
 
   void _openAcc() {
     if (_input != _Input.none) return;
+    Fx.play(Sfx.sheetOpen);
     setState(() => _acc = true);
   }
 
+  void _closeAcc() {
+    if (_acc) Fx.play(Sfx.sheetClose);
+    setState(() => _acc = false);
+  }
+
+  /// Settings → Replay Intro.
+  void _replayIntro() {
+    setState(() => _settings = false);
+    _appIn.value = 0;
+    _ctl.updateFlags((f) => f.copyWith(seenWelcome: false, seenTip: false));
+  }
+
   void _openAppearance() {
+    Fx.play(Sfx.sheetOpen);
     setState(() {
       _settings = false;
       _appear = true;
@@ -526,6 +612,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   void _closeAppearance({bool revert = false}) {
     if (revert) _ctl.updateSettings((s) => s.copyWith(theme: _themeAtOpen));
+    Fx.play(Sfx.sheetClose);
     setState(() => _appear = false);
     _appearC.animateTo(
       0,
@@ -568,7 +655,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     setState(() => _settings = false);
     await Nudges.cancelAll();
     await _ctl.eraseAll();
-    _say('Everything was erased');
+    _appIn.value = 0;
   }
 
   // ---------------------------------------------------------------- back button
@@ -588,7 +675,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (_menu != null) return setState(() => _menu = null);
     if (_time != null) return setState(() => _time = null);
     if (_paywall != null) return _closePay();
-    if (_acc) return setState(() => _acc = false);
+    if (_acc) return _closeAcc();
     if (_settings) return _closeSettings();
     if (_appear) return _closeAppearance(revert: true);
     if (_input == _Input.add) return _closeAdd(save: false);
@@ -602,17 +689,207 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (_tip) return _closeTip();
   }
 
-  // ---------------------------------------------------------------- welcome
+  // ---------------------------------------------------------------- onboarding
 
-  Future<void> _start() async {
-    Haptics.play(Hap.success);
-    _appIn.value = 0;
-    await _welcomeOut.forward();
+  /// The big onboarding mascot has landed in its small spot.
+  void _onboardingDone() {
     _ctl.updateFlags((f) => f.copyWith(seenWelcome: true));
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    if (!mounted) return;
-    await _appIn.forward();
+    _ctl.updateSettings(
+      (s) => s.copyWith(mascotOnDock: false, mascotLeft: _defaultMascotLeft),
+    );
+    final t = _mTarget;
+    if (t != null) {
+      _mx.value = t.dx;
+      _my.value = t.dy - 34;
+      _onboardingLanding = true;
+      _my
+          .animateTo(
+            t.dy,
+            duration: const Duration(milliseconds: 600),
+            curve: const BackOut(2.6),
+          )
+          .whenCompleteOrCancel(() {
+            if (mounted) setState(() => _onboardingLanding = false);
+          });
+    }
+    Future.delayed(const Duration(milliseconds: 380), () {
+      _m?.hop();
+      Fx.play(Sfx.mascotDrop);
+    });
     _queueTip();
+  }
+
+  // ---------------------------------------------------------------- mascot
+
+  double _defaultMascotLeft = 214;
+
+  /// Where the mascot rests: just right of the title/chips on the panel's
+  /// top edge (at most 272), or on top of the dock.
+  Offset _mascotSpot(Geo geo, Settings s) {
+    final dock = Offset(geo.dockLeft + 1, geo.dockTopFor(geo.panelHeight) - 50);
+    if (s.mascotOnDock) return dock;
+    final maxLeft = geo.panelRight - 104;
+    final minLeft = math.max(16.0, _contentRight.value + 2);
+    final top = geo.headerTop + 6;
+    // No room next to the chips: it waits on top of the dock instead.
+    if (minLeft > maxLeft) return dock;
+    return Offset(
+      (s.mascotLeft ?? _defaultMascotLeft).clamp(minLeft, maxLeft),
+      top,
+    );
+  }
+
+  void _settleMascot(Offset to, {required bool away}) {
+    if (_mDrag != null || _mFlying || _onboardingLanding) return;
+    final x = to.dx + (away ? 96 : 0);
+    if (!_mPlaced) {
+      _mPlaced = true;
+      _mx.value = x;
+      _my.value = to.dy;
+      _mo.value = away ? 0 : 1;
+      return;
+    }
+    if (_reduce) {
+      _mx.value = x;
+      _my.value = to.dy;
+    } else {
+      springTo(_mx, x, Springs.move);
+      springTo(_my, to.dy, Springs.move);
+    }
+    _mo.animateTo(
+      away ? 0 : 1,
+      duration: Duration(milliseconds: away ? 220 : 320),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _mDown(PointerDownEvent e) {
+    _pointerOnMascot = true;
+    _mDrag = _MascotDrag(e.pointer, e.position, Offset(_mx.value, _my.value))
+      ..add(e.position, e.timeStamp);
+    _m?.stretch(true);
+  }
+
+  void _mMove(PointerMoveEvent e) {
+    final d = _mDrag;
+    if (d == null || d.pointer != e.pointer) return;
+    final delta = e.position - d.start;
+    d.add(e.position, e.timeStamp);
+    if (!d.moved) {
+      if (delta.distance < 8) return;
+      d.moved = true;
+      for (final c in [_mx, _my, _ms, _mr]) {
+        c.stop();
+      }
+      setState(() => _mFlying = true);
+      Fx.play(Sfx.mascotGrab);
+      _m?.busy = true;
+      _m?.mood(Mood.wide);
+      _m?.stretch(false);
+      _ms.animateTo(
+        1.18,
+        duration: const Duration(milliseconds: 250),
+        curve: const BackOut(2),
+      );
+    }
+    _mx.value = d.origin.dx + delta.dx;
+    _my.value = d.origin.dy + delta.dy;
+    _mr.value = ((e.position.dx - d.samples.first.$1.dx) * .25).clamp(
+      -14.0,
+      14.0,
+    );
+    _m?.look((delta.dx / 60).clamp(-1.0, 1.0), (delta.dy / 60).clamp(-.6, 1.0));
+  }
+
+  void _mUp(PointerEvent e) {
+    final d = _mDrag;
+    if (d == null || d.pointer != e.pointer) return;
+    _mDrag = null;
+    if (!d.moved) {
+      _m?.stretch(false);
+      _m?.squish();
+      Fx.play(Sfx.mascotTap);
+      return;
+    }
+    final geo = Geo.of(context);
+    // Throw: project where the finger was heading (d = 0.99).
+    final v = d.velocity;
+    final c = Offset(_mx.value + 32, _my.value + 32);
+    final p = c + Offset(project(v.dx), project(v.dy));
+    final toDock =
+        p.dx > geo.panelRight - 110 &&
+        p.dy > geo.dockTopFor(geo.panelHeight) - 120;
+    _ctl.updateSettings(
+      (s) => toDock
+          ? s.copyWith(mascotOnDock: true)
+          : s.copyWith(mascotOnDock: false, mascotLeft: p.dx - 32),
+    );
+    final t = _mascotSpot(geo, ref.read(appProvider).settings);
+    _mTarget = t;
+    _m?.mood(Mood.open);
+    _m?.look(0, 0);
+    // Fly above everything to just over the spot, drop in, hop, tuck in.
+    const fly = Duration(milliseconds: 420);
+    _ms.animateTo(1, duration: fly, curve: Curves.easeOutCubic);
+    _mr.animateTo(0, duration: fly, curve: Curves.easeOutCubic);
+    _mx.animateTo(t.dx, duration: fly, curve: Curves.easeOutCubic);
+    _my
+        .animateTo(t.dy - 22, duration: fly, curve: Curves.easeOutCubic)
+        .whenCompleteOrCancel(() {
+          if (!mounted) return;
+          Fx.play(Sfx.mascotDrop);
+          Future.delayed(const Duration(milliseconds: 100), () => _m?.hop());
+          _my
+              .animateTo(
+                t.dy,
+                duration: const Duration(milliseconds: 450),
+                curve: const BackOut(2.4),
+              )
+              .whenCompleteOrCancel(() {
+                if (!mounted) return;
+                _m?.busy = false;
+                setState(() => _mFlying = false);
+              });
+        });
+  }
+
+  Widget _mascotView() {
+    return AnimatedBuilder(
+      key: _mascotHost,
+      animation: Listenable.merge([_mx, _my, _ms, _mr, _mo]),
+      builder: (context, child) => Positioned(
+        left: _mx.value,
+        top: _my.value,
+        child: IgnorePointer(
+          ignoring: _mo.value < .5,
+          child: Opacity(
+            opacity: _mo.value.clamp(0.0, 1.0),
+            child: Transform.rotate(
+              angle: _mr.value * math.pi / 180,
+              child: Transform.scale(scale: _ms.value, child: child),
+            ),
+          ),
+        ),
+      ),
+      child: Semantics(
+        label: '$appName mascot',
+        hint: 'Drag to move it',
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: _mDown,
+          onPointerMove: _mMove,
+          onPointerUp: _mUp,
+          onPointerCancel: _mUp,
+          child: Mascot(key: _mascot, size: 64),
+        ),
+      ),
+    );
+  }
+
+  Offset _toGlobal(Offset local) {
+    final box = context.findRenderObject();
+    if (box is RenderBox && box.hasSize) return box.localToGlobal(local);
+    return local;
   }
 
   // ---------------------------------------------------------------- build
@@ -628,6 +905,47 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ref.listen(appProvider.select((x) => x.undoToken), (a, b) {
       if (b != a && ref.read(appProvider).canUndo) _showUndo();
     });
+    ref.listen(appProvider.select((x) => x.page), (a, b) {
+      if (a == null || a == b) return;
+      Fx.play(Sfx.flip);
+      _m?.duck();
+    });
+
+    // While typing or editing the dock (and a mascot sitting on it) slide away.
+    final away = _input != _Input.none;
+    if (away != _awayShown) {
+      _awayShown = away;
+      if (_reduce) {
+        _dockAway.value = away ? 1 : 0;
+      } else {
+        _dockAway.animateTo(
+          away ? 1 : 0,
+          duration: Duration(milliseconds: away ? 240 : 360),
+          curve: away ? Curves.easeInCubic : Curves.easeOutCubic,
+        );
+      }
+    }
+    _appearShrink = geo.appearanceShrink;
+    _defaultMascotLeft = geo.panelLeft + 198;
+    final spot = _mascotSpot(geo, d.settings);
+    // On the dock it steps away with the dock (typing) and while picking a
+    // theme (the dock moves up with the shrinking panel).
+    final onDock = spot.dx == geo.dockLeft + 1;
+    final mAway = (away || _appear) && onDock;
+    final mKey = Offset(spot.dx + (mAway ? 96 : 0), spot.dy);
+    if (_mKey != mKey) {
+      _mKey = mKey;
+      _mTarget = spot;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _settleMascot(spot, away: mAway);
+      });
+    }
+    // Keep the edited row visible as the keyboard comes up.
+    if (_input == _Input.edit && kb != _lastKb) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _keepEditVisible());
+    }
+    _lastKb = kb;
+    final mLayer = _mFlying ? 2 : (d.settings.mascotOnDock ? 1 : 0);
 
     // Panel height: rest, minus voice bar / theme panel, capped above the keyboard.
     _panelBase = geo.panelHeight;
@@ -668,9 +986,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             showUndo: _undo && d.canUndo,
             onUndo: _onUndo,
             onSettings: _openSettings,
+            contentRight: _contentRight,
             timerText: _countdownText,
           ),
         ),
+        if (mLayer == 0) _mascotView(),
         Positioned(
           left: geo.panelLeft,
           top: geo.panelTop,
@@ -685,7 +1005,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               editLink: _editLink,
               editingId: _editId,
               slot: _input == _Input.add ? d.settings.addNew : null,
-              extraBottom: _input != _Input.none ? 440 : 0,
+              depth: _depth,
+              extraBottom: _input != _Input.none
+                  ? 440
+                  : (_recording || _thinking ? 104 : 0),
               callbacks: PanelCallbacks(
                 onRing: _onRing,
                 onEdit: _openEdit,
@@ -695,29 +1018,44 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             ),
           ),
         ),
-        Positioned(
-          left: geo.dockLeft,
-          top: geo.dockTop,
-          child: Dock(
-            onLeft: () {
-              if (_busy) return;
-              _ctl.setPage(
-                d.page == ListPage.completed
-                    ? ListPage.todo
-                    : ListPage.completed,
-              );
-            },
-            onRight: () {
-              if (_busy) return;
-              _ctl.setPage(
-                d.page == ListPage.upcoming ? ListPage.todo : ListPage.upcoming,
-              );
-            },
-            onAdd: _openAdd,
-            onRecord: _toggleRecord,
-            recording: _recording,
-            thinking: _thinking,
-            hint: _tip,
+        if (mLayer == 1) _mascotView(),
+        AnimatedBuilder(
+          animation: Listenable.merge([_panelH, _dockAway]),
+          builder: (context, child) => Positioned(
+            left: geo.dockLeft + 96 * _dockAway.value,
+            top: geo.dockTopFor(_away ? geo.panelHeight : _panelH.value),
+            child: IgnorePointer(
+              ignoring: _dockAway.value > .05,
+              child: Opacity(
+                opacity: (1 - _dockAway.value).clamp(0.0, 1.0).toDouble(),
+                child: child,
+              ),
+            ),
+          ),
+          child: RepaintBoundary(
+            child: Dock(
+              onLeft: () {
+                if (_busy) return;
+                _ctl.setPage(
+                  d.page == ListPage.completed
+                      ? ListPage.todo
+                      : ListPage.completed,
+                );
+              },
+              onRight: () {
+                if (_busy) return;
+                _ctl.setPage(
+                  d.page == ListPage.upcoming
+                      ? ListPage.todo
+                      : ListPage.upcoming,
+                );
+              },
+              onAdd: _openAdd,
+              onRecord: _toggleRecord,
+              recording: _recording,
+              thinking: _thinking,
+              hint: _tip,
+            ),
           ),
         ),
         // dim
@@ -742,9 +1080,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ),
         // voice bar
         Positioned(
-          left: 14,
-          right: 14,
-          top: geo.voiceTop,
+          left: geo.panelLeft + 8,
+          width: geo.dockLeft - geo.panelLeft - 16,
+          top: geo.panelBottom - 98,
           height: 90,
           child: AnimatedBuilder(
             animation: _voiceC,
@@ -772,7 +1110,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           Positioned(
             left: 22,
             right: 22,
-            top: geo.panelBottom - 166,
+            top: geo.dockTopFor(geo.panelHeight) - 150,
             child: _SlideUp(child: TipCard(onClose: _closeTip)),
           ),
         // new to-do input
@@ -846,11 +1184,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ],
         // toast
         Positioned(
-          left: 0,
-          right: 0,
-          top: geo.toastTop,
-          child: Center(child: Toast(controller: _toast)),
+          left: geo.panelLeft + 4,
+          width: geo.dockLeft - geo.panelLeft - 8,
+          top: geo.panelBottom - 58,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Toast(controller: _toast),
+            ),
+          ),
         ),
+        if (mLayer == 2) _mascotView(),
         if (_nudge)
           Positioned(
             left: 0,
@@ -937,7 +1281,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               child: SettingsContent(
                 dealText: _countdownText == null
                     ? null
-                    : 'Goofy Good Deal  $_countdownText',
+                    : '$appName Deal  $_countdownText',
                 actions: SettingsActions(
                   close: _closeSettings,
                   openAccomplishments: _openAcc,
@@ -950,6 +1294,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       setState(() => _time = TimeSpec(title, m, done)),
                   toast: _say,
                   eraseAll: _eraseAll,
+                  replayIntro: _replayIntro,
                 ),
               ),
             ),
@@ -993,10 +1338,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               open: _acc,
               progress: _accP,
               travel: geo.height,
-              onDismiss: () => setState(() => _acc = false),
-              child: AccomplishmentsContent(
-                onClose: () => setState(() => _acc = false),
-              ),
+              onDismiss: _closeAcc,
+              child: AccomplishmentsContent(onClose: _closeAcc),
             ),
           ),
           if (paywallEnabled)
@@ -1034,20 +1377,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             ),
           if (!d.flags.seenWelcome)
             Positioned.fill(
-              child: AnimatedBuilder(
-                animation: _welcomeOut,
-                builder: (_, child) => Transform.translate(
-                  offset: Offset(
-                    0,
-                    -geo.height * Curves.easeIn.transform(_welcomeOut.value),
-                  ),
-                  child: child,
-                ),
-                child: WelcomeScreen(onStart: _start),
+              child: Onboarding(
+                target:
+                    _toGlobal(Offset(_defaultMascotLeft, geo.headerTop + 6)) &
+                    const Size.square(64),
+                onReveal: () => _appIn.forward(from: 0),
+                onDone: _onboardingDone,
               ),
             ),
         ],
       ),
+    );
+
+    final root = Listener(
+      // The mascot looks toward every touch.
+      onPointerDown: (e) {
+        if (!_pointerOnMascot) _m?.lookAt(e.position);
+        _pointerOnMascot = false;
+      },
+      child: body,
     );
 
     return PopScope(
@@ -1064,7 +1412,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   statusBarColor: const Color(0x00000000),
                   systemNavigationBarColor: const Color(0x00000000),
                 ),
-        child: body,
+        child: root,
       ),
     );
   }
@@ -1187,5 +1535,28 @@ class _StateTipState extends State<_StateTip>
         ),
       ),
     );
+  }
+}
+
+/// One mascot drag: where it started and the last few samples (for velocity).
+class _MascotDrag {
+  _MascotDrag(this.pointer, this.start, this.origin);
+  final int pointer;
+  final Offset start;
+  final Offset origin;
+  bool moved = false;
+  final samples = <(Offset, Duration)>[];
+
+  void add(Offset p, Duration t) {
+    samples.add((p, t));
+    if (samples.length > 6) samples.removeAt(0);
+  }
+
+  /// Points per second over the recent samples.
+  Offset get velocity {
+    if (samples.length < 2) return Offset.zero;
+    final a = samples.first, b = samples.last;
+    final dt = math.max(16, (b.$2 - a.$2).inMilliseconds) / 1000;
+    return (b.$1 - a.$1) / dt;
   }
 }

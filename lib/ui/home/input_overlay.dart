@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-import '../../core/haptics.dart';
 import '../../data/models.dart';
 import '../theme/tokens.dart';
 import '../widgets/glass.dart';
 import '../widgets/pressable.dart';
 import '../widgets/ring_icon.dart';
 import 'task_card.dart';
+import '../../services/fx.dart';
 
 /// The floating card with a real text field (new to-do or edit).
 class InputCard extends StatelessWidget {
@@ -39,7 +39,7 @@ class InputCard extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           color: t.card,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(22),
           boxShadow: const [
             BoxShadow(
               color: Color(0x14141428),
@@ -53,12 +53,12 @@ class InputCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(
-              height: hasChip ? 50 : 54,
+              height: hasChip ? 50 : 52,
               child: Row(
                 children: [
                   Padding(
                     padding: EdgeInsets.only(
-                      left: 16,
+                      left: 15,
                       right: 12,
                       top: hasChip ? 4 : 0,
                     ),
@@ -83,22 +83,22 @@ class InputCard extends StatelessWidget {
                             : Brightness.light,
                         cursorColor: Tokens.blue,
                         cursorWidth: 2.5,
-                        cursorHeight: 24,
+                        cursorHeight: 25,
                         cursorRadius: const Radius.circular(1),
                         maxLength: 200,
                         style: TextStyle(
                           fontFamily: Fonts.text,
-                          fontSize: 18,
-                          height: 24 / 18,
+                          fontSize: 21,
+                          height: 26 / 21,
                           fontWeight: FontWeight.w600,
-                          letterSpacing: -.3,
+                          letterSpacing: -.45,
                           color: t.text,
                         ),
                         decoration: InputDecoration.collapsed(
                           hintText: hint,
                           hintStyle: TextStyle(
                             fontFamily: Fonts.text,
-                            fontSize: 18,
+                            fontSize: 21,
                             fontWeight: FontWeight.w600,
                             color: Tokens.muted.withValues(alpha: .6),
                           ),
@@ -192,7 +192,7 @@ class _EditBarState extends State<EditBar> {
                           if (s > 0) const SizedBox(width: 12),
                           Pressable(
                             onTap: () => widget.onState(s),
-                            haptic: null,
+                            fx: Sfx.tick,
                             semanticLabel:
                                 '${St.names[s]}${widget.state == s ? ', selected' : ''}',
                             child: AnimatedContainer(
@@ -235,6 +235,7 @@ class _EditBarState extends State<EditBar> {
               child: Semantics(
                 label: 'Category, ${categoryPicker[_index(widget.category)]}',
                 child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
                   shaderCallback: (r) => const LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
@@ -252,7 +253,7 @@ class _EditBarState extends State<EditBar> {
                     diameterRatio: 50,
                     physics: const FixedExtentScrollPhysics(),
                     onSelectedItemChanged: (i) {
-                      Haptics.play(Hap.tick);
+                      Fx.play(Sfx.tick);
                       widget.onCategory(categoryPicker[i]);
                     },
                     childDelegate: ListWheelChildBuilderDelegate(
@@ -313,7 +314,7 @@ class _EditBarState extends State<EditBar> {
             const SizedBox(width: 8),
             Pressable(
               onTap: widget.onDelete,
-              haptic: Hap.heavy,
+              fx: Sfx.delete,
               semanticLabel: 'Delete to-do',
               child: SizedBox.square(
                 dimension: 40,

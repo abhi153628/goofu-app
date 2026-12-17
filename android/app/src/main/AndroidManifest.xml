@@ -10,7 +10,7 @@
     <uses-permission
         android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application
-        android:label="APP_NAME"
+        android:label="Fukdo"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"

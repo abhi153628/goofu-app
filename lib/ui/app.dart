@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_config.dart';
 import '../services/notifications.dart';
-import '../services/sound.dart';
+import '../services/fx.dart';
 import '../state/app_controller.dart';
 import 'home/home_screen.dart';
 import 'theme/tokens.dart';
@@ -23,7 +23,7 @@ class _TodoAppState extends ConsumerState<TodoApp> {
     super.initState();
     // Side effects of settings: sounds and the daily nudges.
     ref.listenManual(appProvider.select((d) => d.settings), (prev, next) {
-      Sound.enabled = next.pop;
+      Fx.sounds = next.pop;
       if (prev == null ||
           prev.morning != next.morning ||
           prev.night != next.night ||
@@ -65,7 +65,7 @@ class _TodoAppState extends ConsumerState<TodoApp> {
 
     return TweenAnimationBuilder<Tokens>(
       tween: _TokensTween(end: tokens),
-      duration: const Duration(milliseconds: 250),
+      duration: const Duration(milliseconds: 300),
       curve: Curves.easeOut,
       builder: (context, t, _) {
         return AppTheme(
